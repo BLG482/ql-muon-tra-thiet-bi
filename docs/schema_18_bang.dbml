@@ -1,0 +1,320 @@
+// Hệ thống Quản lý Mượn/Trả Thiết bị — Chuẩn 3NF & Phi chuẩn hóa có chủ đích (18 bảng)
+// Khóa chính id BIGINT thống nhất, Composite FK, Filtered/Generated Unique, Xóa mềm & không trùng nguồn cấu hình
+
+Enum ten_vai_tro_enum {
+  NguoiMuon
+  NhanVienQL
+  QuanTriVien
+}
+
+Enum loai_nguoi_muon_enum {
+  SinhVien
+  GiangVien
+  CanBo
+}
+
+Enum trang_thai_thiet_bi_enum {
+  SanSang
+  DangMuon
+  HongChoBaoTri
+  DangBaoTri
+  DaThanhLy [note: 'Kết thúc vòng đời nghiệp vụ tài sản, vẫn giữ trong thống kê']
+  DaMat
+}
+
+Enum trang_thai_phieu_enum {
+  ChoDuyet
+  DaDuyet
+  DangMuon
+  DaHoanThanh
+  TuChoi
+  DaHuy
+}
+
+Enum tinh_trang_tra_enum {
+  Tot
+  HuHongNhe
+  HuHongNang
+  Mat
+}
+
+Enum trang_thai_duyet_enum {
+  ChoDuyet
+  DaDuyet
+  TuChoi
+}
+
+Enum loai_vi_pham_enum {
+  TreHan
+  HuHong
+  MatThietBi
+}
+
+Enum trang_thai_bao_tri_enum {
+  DangSua
+  HoanThanh
+  KhongSuaDuoc
+}
+
+Enum trang_thai_kiem_ke_enum {
+  DangKiemKe
+  DaChot
+}
+
+Enum ket_qua_kiem_ke_enum {
+  Khop
+  Thieu
+  HongPhatHien
+  SaiPhongKho
+}
+
+Enum loai_thong_bao_enum {
+  NhacHan24h
+  DonDocQuaHan
+  KetQuaDuyet
+  ViPham
+  HeThong
+}
+
+Enum kenh_gui_enum {
+  InApp
+  Email
+  CaHai
+}
+
+Table VAI_TRO {
+  id bigint [pk, increment]
+  ten_vai_tro ten_vai_tro_enum [unique, not null]
+  mo_ta nvarchar(255)
+  ngay_tao datetime [not null]
+}
+
+Table CHINH_SACH_MUON {
+  id bigint [pk, increment]
+  loai_nguoi_muon loai_nguoi_muon_enum [unique, not null, note: 'Single Source of Truth cho hạn mức & phạt theo đối tượng']
+  so_tb_toi_da int [not null, default: 5, note: 'CHECK (1..50)']
+  so_ngay_muon_toi_da int [not null, default: 7, note: 'CHECK (1..90)']
+  so_lan_gia_han_toi_da int [not null, default: 1, note: 'CHECK (0..5)']
+  so_ngay_gia_han_toi_da int [not null, default: 3, note: 'CHECK (1..14)']
+  don_gia_phat_tre decimal(15,2) [not null, default: 20000, note: 'CHECK (>= 0)']
+  gio_tu_dong_huy int [not null, default: 24, note: 'CHECK (1..168)']
+  ngay_cap_nhat datetime [not null]
+  nv_cap_nhat_id bigint [not null, ref: > NGUOI_DUNG.id, note: 'Trigger kiểm tra vai trò QuanTriVien']
+}
+
+Table NGUOI_DUNG {
+  id bigint [pk, increment]
+  ma_nguoi_dung varchar(20) [unique, not null]
+  ho_ten nvarchar(100) [not null]
+  email varchar(100) [unique, not null]
+  so_dien_thoai varchar(15) [not null]
+  don_vi_khoa nvarchar(100)
+  loai_nguoi_muon loai_nguoi_muon_enum
+  da_xoa boolean [not null, default: false, note: 'Xóa mềm tránh mất lịch sử mượn/vi phạm']
+  ngay_xoa datetime
+  ngay_tao datetime [not null]
+  ngay_cap_nhat datetime [not null]
+}
+
+Table TAI_KHOAN {
+  id bigint [pk, increment]
+  nguoi_dung_id bigint [unique, not null, ref: - NGUOI_DUNG.id]
+  vai_tro_id bigint [not null, ref: > VAI_TRO.id]
+  ten_dang_nhap varchar(50) [unique, not null]
+  mat_khau varchar(255) [not null]
+  trang_thai boolean [not null, default: true]
+  so_lan_sai_mat_khau int [not null, default: 0, note: 'CHECK (0..5)']
+  thoi_gian_khoa_den datetime
+  bat_buoc_doi_mat_khau boolean [not null, default: false]
+  lan_dang_nhap_cuoi datetime
+  ngay_cap_nhat datetime [not null]
+}
+
+Table DANH_MUC_THIET_BI {
+  id bigint [pk, increment]
+  ma_danh_muc varchar(20) [unique, not null]
+  ten_danh_muc nvarchar(100) [unique, not null]
+  mo_ta nvarchar(500)
+  ngay_tao datetime [not null]
+}
+
+Table MAU_THIET_BI {
+  id bigint [pk, increment]
+  ma_mau_tb varchar(20) [unique, not null]
+  danh_muc_id bigint [not null, ref: > DANH_MUC_THIET_BI.id]
+  ten_mau_tb nvarchar(150) [not null]
+  hang_san_xuat nvarchar(100) [not null]
+  model varchar(100) [not null]
+  thong_so_ky_thuat nvarchar(1000)
+  phu_kien_kem_theo nvarchar(500)
+  nguyen_gia_mac_dinh decimal(15,2) [not null, note: 'CHECK (>= 0)']
+  hinh_anh_url varchar(255)
+  ngay_tao datetime [not null]
+}
+
+Table PHONG_KHO {
+  id bigint [pk, increment]
+  ma_phong varchar(20) [unique, not null]
+  ten_phong nvarchar(100) [unique, not null]
+  vi_tri nvarchar(150) [not null]
+  nv_phu_trach_id bigint [ref: > NGUOI_DUNG.id]
+  mo_ta nvarchar(255)
+}
+
+Table THIET_BI {
+  id bigint [pk, increment]
+  ma_thiet_bi varchar(20) [unique, not null]
+  mau_tb_id bigint [not null, ref: > MAU_THIET_BI.id]
+  phong_kho_id bigint [not null, ref: > PHONG_KHO.id]
+  so_serial varchar(50) [unique, not null]
+  ma_qr varchar(100) [unique, not null]
+  ngay_nhap date [not null]
+  gia_tri decimal(15,2) [not null, note: 'CHECK (>= 0)']
+  trang_thai trang_thai_thiet_bi_enum [not null, default: 'SanSang', note: 'Đồng bộ qua Trigger; DaThanhLy là trạng thái nghiệp vụ']
+  ghi_chu nvarchar(255)
+  da_xoa boolean [not null, default: false, note: 'Xóa mềm kỹ thuật khi nhập nhầm hồ sơ (khác DaThanhLy)']
+  ngay_xoa datetime
+  ngay_cap_nhat datetime [not null]
+}
+
+Table PHIEU_MUON {
+  id bigint [pk, increment]
+  ma_phieu varchar(20) [unique, not null]
+  nguoi_muon_id bigint [not null, ref: > NGUOI_DUNG.id]
+  nv_duyet_id bigint [ref: > NGUOI_DUNG.id]
+  ngay_duyet datetime [note: 'CHECK (ngay_duyet >= ngay_tao)']
+  nv_giao_id bigint [ref: > NGUOI_DUNG.id]
+  ngay_tao datetime [not null]
+  ngay_muon_du_kien datetime [not null]
+  han_tra datetime [not null, note: 'CHECK (han_tra > ngay_muon_du_kien)']
+  ngay_giao_thuc_te datetime
+  muc_dich_su_dung nvarchar(255) [not null]
+  trang_thai_phieu trang_thai_phieu_enum [not null, default: 'ChoDuyet']
+  ly_do_tu_choi_huy nvarchar(255)
+}
+
+Table LICH_SU_TRANG_THAI_PHIEU {
+  id bigint [pk, increment]
+  phieu_muon_id bigint [not null, ref: > PHIEU_MUON.id]
+  trang_thai_cu trang_thai_phieu_enum
+  trang_thai_moi trang_thai_phieu_enum [not null]
+  nguoi_thuc_hien_id bigint [ref: > NGUOI_DUNG.id]
+  ly_do nvarchar(255)
+  thoi_gian_thay_doi datetime [not null]
+}
+
+Table CHI_TIET_PHIEU_MUON {
+  id bigint [pk, increment]
+  phieu_muon_id bigint [not null, ref: > PHIEU_MUON.id]
+  mau_tb_id bigint [not null, ref: > MAU_THIET_BI.id]
+  thiet_bi_id bigint [ref: > THIET_BI.id]
+  thiet_bi_dang_giu_key bigint [unique, note: 'GENERATED STORED = IF(thiet_bi_id IS NOT NULL AND ngay_tra_thuc_te IS NULL, thiet_bi_id, NULL); chống mượn trùng tầng CSDL']
+  tinh_trang_khi_giao nvarchar(100)
+  ngay_tra_thuc_te datetime [note: 'Trigger kiểm tra >= PHIEU_MUON.ngay_giao_thuc_te']
+  tinh_trang_khi_tra tinh_trang_tra_enum
+  nv_nhan_tra_id bigint [ref: > NGUOI_DUNG.id]
+  ghi_chu nvarchar(255)
+
+  indexes {
+    (phieu_muon_id, id) [unique, note: 'Hỗ trợ Composite FK từ PHIEU_VI_PHAM']
+    (phieu_muon_id, thiet_bi_id) [unique]
+  }
+}
+
+Table YEU_CAU_GIA_HAN {
+  id bigint [pk, increment]
+  phieu_muon_id bigint [not null, ref: > PHIEU_MUON.id]
+  han_tra_cu datetime [not null]
+  han_tra_de_xuat datetime [not null, note: 'CHECK (han_tra_de_xuat > han_tra_cu)']
+  ly_do_gia_han nvarchar(255) [not null]
+  trang_thai trang_thai_duyet_enum [not null, default: 'ChoDuyet']
+  nv_duyet_id bigint [ref: > NGUOI_DUNG.id]
+  ly_do_tu_choi nvarchar(255)
+  ngay_yeu_cau datetime [not null]
+  ngay_duyet datetime
+}
+
+Table PHIEU_VI_PHAM {
+  id bigint [pk, increment]
+  ma_vi_pham varchar(20) [unique, not null]
+  phieu_muon_id bigint [not null, ref: > PHIEU_MUON.id]
+  chi_tiet_pm_id bigint [ref: > CHI_TIET_PHIEU_MUON.id, note: 'Composite FK (phieu_muon_id, chi_tiet_pm_id) -> CHI_TIET_PHIEU_MUON(phieu_muon_id, id) ngăn lệch phiếu']
+  nv_lap_id bigint [not null, ref: > NGUOI_DUNG.id]
+  loai_vi_pham loai_vi_pham_enum [not null]
+  mo_ta nvarchar(500) [not null]
+  so_ngay_tre int [not null, default: 0, note: 'Snapshot có chủ đích; CHECK (>= 0)']
+  tien_phat_tre decimal(15,2) [not null, default: 0, note: 'Snapshot có chủ đích; CHECK (>= 0)']
+  chi_phi_den_bu decimal(15,2) [not null, default: 0, note: 'CHECK (>= 0)']
+  tong_tien_phat decimal(15,2) [not null, note: 'GENERATED STORED = tien_phat_tre + chi_phi_den_bu']
+  da_thanh_toan boolean [not null, default: false]
+  ngay_lap datetime [not null]
+  nv_thu_id bigint [ref: > NGUOI_DUNG.id]
+  ngay_thanh_toan datetime
+}
+
+Table PHIEU_BAO_TRI {
+  id bigint [pk, increment]
+  ma_bao_tri varchar(20) [unique, not null]
+  thiet_bi_id bigint [not null, ref: > THIET_BI.id]
+  chi_tiet_pm_id bigint [ref: > CHI_TIET_PHIEU_MUON.id]
+  chi_tiet_kk_id bigint [ref: > CHI_TIET_KIEM_KE.id]
+  nv_lap_id bigint [not null, ref: > NGUOI_DUNG.id]
+  nv_nghiem_thu_id bigint [ref: > NGUOI_DUNG.id]
+  don_vi_sua_chua nvarchar(150)
+  ngay_bat_dau date [not null]
+  ngay_hoan_thanh date [note: 'CHECK (ngay_hoan_thanh >= ngay_bat_dau)']
+  noi_dung_sua_chua nvarchar(500) [not null]
+  chi_phi decimal(15,2) [not null, default: 0, note: 'CHECK (>= 0)']
+  trang_thai_bao_tri trang_thai_bao_tri_enum [not null, default: 'DangSua']
+}
+
+Table PHIEN_KIEM_KE {
+  id bigint [pk, increment]
+  ma_kiem_ke varchar(20) [unique, not null]
+  phong_kho_id bigint [not null, ref: > PHONG_KHO.id]
+  nv_thuc_hien_id bigint [not null, ref: > NGUOI_DUNG.id]
+  phong_dang_kiem_ke_key bigint [unique, note: 'GENERATED STORED = IF(trang_thai = DangKiemKe, phong_kho_id, NULL); chặn mở 2 phiên cùng phòng']
+  ngay_kiem_ke datetime [not null]
+  ngay_chot datetime
+  ghi_chu nvarchar(500)
+  trang_thai trang_thai_kiem_ke_enum [not null, default: 'DangKiemKe']
+  Note: 'Tổng số sách / thực tế / chênh lệch tính động bằng VIEW vw_thong_ke_kiem_ke từ CHI_TIET_KIEM_KE'
+}
+
+Table CHI_TIET_KIEM_KE {
+  id bigint [pk, increment]
+  phien_kiem_ke_id bigint [not null, ref: > PHIEN_KIEM_KE.id]
+  thiet_bi_id bigint [not null, ref: > THIET_BI.id]
+  trang_thai_so_sach trang_thai_thiet_bi_enum [not null]
+  ket_qua_doi_chieu ket_qua_kiem_ke_enum [not null]
+  thoi_gian_quet datetime
+  ghi_chu nvarchar(255)
+
+  indexes {
+    (phien_kiem_ke_id, thiet_bi_id) [unique]
+  }
+}
+
+Table THONG_BAO {
+  id bigint [pk, increment]
+  nguoi_nhan_id bigint [not null, ref: > NGUOI_DUNG.id]
+  nguoi_gui_id bigint [ref: > NGUOI_DUNG.id]
+  phieu_muon_id bigint [ref: > PHIEU_MUON.id]
+  loai_thong_bao loai_thong_bao_enum [not null]
+  kenh_gui kenh_gui_enum [not null, default: 'CaHai']
+  tieu_de nvarchar(150) [not null]
+  noi_dung nvarchar(500) [not null]
+  da_doc boolean [not null, default: false]
+  thoi_gian_gui datetime [not null]
+}
+
+Table CAU_HINH_HE_THONG {
+  id bigint [pk, increment]
+  ma_tham_so varchar(50) [unique, not null, note: 'Chỉ lưu tham số vận hành chung (không trùng CHINH_SACH_MUON)']
+  ten_tham_so nvarchar(100) [not null]
+  gia_tri varchar(100) [not null]
+  don_vi_tinh nvarchar(50)
+  mo_ta nvarchar(255)
+  ngay_cap_nhat datetime [not null]
+  nv_cap_nhat_id bigint [not null, ref: > NGUOI_DUNG.id]
+}

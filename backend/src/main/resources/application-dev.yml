@@ -1,0 +1,8 @@
+spring:
+  jpa:
+    show-sql: true
+
+logging:
+  level:
+    vn.ptit.qlthietbi: DEBUG
+    org.springframework.security: INFO
