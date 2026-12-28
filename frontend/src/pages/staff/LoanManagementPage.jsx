@@ -8,6 +8,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Download,
+  Eye,
   Loader2,
   PackageCheck,
   QrCode,
@@ -30,12 +32,18 @@ import { formatCurrencyVND, formatDateTimeVN } from '../../utils/formatters';
 import StatusBadge from '../../components/common/StatusBadge';
 import ModalShell from '../../components/common/ModalShell';
 
-const NOTEBOOK_TABS = [
+const VIEW_TABS = [
+  { key: 'LIST', label: 'Danh sách phiếu mượn' },
+  { key: 'EXTENSIONS', label: 'Yêu cầu gia hạn' },
+  { key: 'SCHEDULE', label: 'Quản lý lịch mượn trả thiết bị' },
+];
+
+const STATUS_OPTIONS = [
+  { key: 'ALL', label: '-- Chọn tình trạng --' },
   { key: 'CHO_DUYET', label: 'Chờ duyệt' },
-  { key: 'CHO_GIA_HAN', label: 'Chờ duyệt gia hạn' },
   { key: 'DA_DUYET', label: 'Đã duyệt - Chờ giao' },
   { key: 'DANG_MUON', label: 'Đang mượn' },
-  { key: 'QUA_HAN', label: 'Quá hạn', danger: true },
+  { key: 'QUA_HAN', label: 'Quá hạn' },
   { key: 'DA_HOAN_THANH', label: 'Đã hoàn thành' },
   { key: 'DA_HUY_TU_CHOI', label: 'Đã hủy / Từ chối' },
 ];
@@ -119,12 +127,12 @@ function summarizeItems(chiTiets = []) {
   return Object.entries(counts).map(([name, qty]) => `${name} × ${qty}`);
 }
 
-function matchesTab(pm, tabKey) {
-  switch (tabKey) {
+function matchesTab(pm, statusKey) {
+  switch (statusKey) {
+    case 'ALL':
+      return true;
     case 'CHO_DUYET':
       return pm.trangThaiPhieu === 'ChoDuyet';
-    case 'CHO_GIA_HAN':
-      return false;
     case 'DA_DUYET':
       return pm.trangThaiPhieu === 'DaDuyet';
     case 'DANG_MUON':
@@ -147,8 +155,10 @@ export default function LoanManagementPage() {
   const [allLoans, setAllLoans] = useState([]);
   const [pendingExtensions, setPendingExtensions] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('CHO_DUYET');
-  const [scheduleMode, setScheduleMode] = useState('ALL'); // 'ALL' | 'WEEK'
+  const [viewTab, setViewTab] = useState('LIST'); // 'LIST' | 'EXTENSIONS' | 'SCHEDULE'
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [filterFromDate, setFilterFromDate] = useState('');
+  const [filterToDate, setFilterToDate] = useState('');
   const [weekOffset, setWeekOffset] = useState(0);
   const [weekdayFilter, setWeekdayFilter] = useState('ALL');
   const [groupByDay, setGroupByDay] = useState(false);
@@ -157,6 +167,7 @@ export default function LoanManagementPage() {
   const [feedback, setFeedback] = useState(null);
 
   // Modals
+  const [detailTarget, setDetailTarget] = useState(null);
   const [approveTarget, setApproveTarget] = useState(null);
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -234,7 +245,72 @@ export default function LoanManagementPage() {
   const handleReset = () => {
     setKeyword('');
     setAppliedKeyword('');
+    setStatusFilter('ALL');
+    setFilterFromDate('');
+    setFilterToDate('');
+    setWeekdayFilter('ALL');
     loadLoans('');
+  };
+
+  const csvCell = (val) => {
+    const s = String(val ?? '').replace(/\r?\n/g, ' ').replace(/"/g, '""');
+    return `"${s}"`;
+  };
+
+  const handleExportExcel = () => {
+    const headers = [
+      'STT',
+      'Mã phiếu mượn',
+      'Người mượn',
+      'Mã người mượn',
+      'Số lượng thiết bị',
+      'Chi tiết thiết bị',
+      'Ngày mượn',
+      'Ngày trả',
+      'Tình trạng',
+      'Mục đích / Ghi chú',
+    ];
+    const statusText = (pm) => {
+      const base =
+        pm.trangThaiPhieu === 'ChoDuyet'
+          ? 'Chờ duyệt'
+          : pm.trangThaiPhieu === 'DaDuyet'
+          ? 'Đã duyệt'
+          : pm.trangThaiPhieu === 'DangMuon'
+          ? 'Đang mượn'
+          : pm.trangThaiPhieu === 'DaHoanThanh'
+          ? 'Đã hoàn thành'
+          : pm.trangThaiPhieu === 'TuChoi'
+          ? 'Từ chối'
+          : pm.trangThaiPhieu === 'DaHuy'
+          ? 'Đã hủy'
+          : pm.trangThaiPhieu;
+      return pm.quaHan ? `${base} (Quá hạn)` : base;
+    };
+    const rows = visibleLoans.map((pm, idx) => [
+      idx + 1,
+      pm.maPhieu,
+      pm.tenNguoiMuon,
+      pm.maNguoiMuon,
+      pm.chiTiets?.length || 0,
+      summarizeItems(pm.chiTiets).join('; '),
+      formatDateTimeVN(pm.ngayMuonDuKien),
+      formatDateTimeVN(pm.hanTra),
+      statusText(pm),
+      pm.lyDoTuChoiHuy ? `${pm.mucDichSuDung} | Lý do: ${pm.lyDoTuChoiHuy}` : pm.mucDichSuDung,
+    ]);
+    const csvContent =
+      '\uFEFF' + [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const today = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `danh_sach_phieu_muon_${today}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   // U9 — Approve
@@ -647,18 +723,29 @@ export default function LoanManagementPage() {
   const weekNumber = getIsoWeekNumber(weekMonday);
 
   const visibleLoans = allLoans
-    .filter((pm) => matchesTab(pm, activeTab))
+    .filter((pm) => matchesTab(pm, statusFilter))
     .filter((pm) => {
-      if (scheduleMode !== 'WEEK') return true;
-      const dt = new Date(pm.ngayMuonDuKien || pm.ngayTao);
-      if (Number.isNaN(dt.getTime())) return false;
-      if (dt < weekMonday || dt > weekSundayEnd) return false;
-      if (weekdayFilter !== 'ALL' && getDayIndexMon0(dt) !== weekdayFilter) return false;
+      if (filterFromDate) {
+        const startBound = new Date(`${filterFromDate}T00:00:00`);
+        const dt = new Date(pm.ngayMuonDuKien || pm.ngayTao);
+        if (!Number.isNaN(dt.getTime()) && dt < startBound) return false;
+      }
+      if (filterToDate) {
+        const endBound = new Date(`${filterToDate}T23:59:59.999`);
+        const dt = new Date(pm.hanTra || pm.ngayMuonDuKien || pm.ngayTao);
+        if (!Number.isNaN(dt.getTime()) && dt > endBound) return false;
+      }
+      if (viewTab === 'SCHEDULE') {
+        const dt = new Date(pm.ngayMuonDuKien || pm.ngayTao);
+        if (Number.isNaN(dt.getTime())) return false;
+        if (dt < weekMonday || dt > weekSundayEnd) return false;
+        if (weekdayFilter !== 'ALL' && getDayIndexMon0(dt) !== weekdayFilter) return false;
+      }
       return true;
     });
 
   const groupedLoanSections = (() => {
-    if (!groupByDay) return null;
+    if (viewTab !== 'SCHEDULE' || !groupByDay) return null;
     const map = new Map();
     for (const loan of visibleLoans) {
       const key = getLoanDayKey(loan.ngayMuonDuKien || loan.ngayTao);
@@ -668,185 +755,207 @@ export default function LoanManagementPage() {
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   })();
 
-  const renderLoanRow = (loan) => (
-    <tr key={loan.id} className="hover:bg-[#F9FAFB]">
-      <td className="px-3.5 py-2 align-top">
-        <div className="font-mono font-bold text-[#1D2126]">{loan.maPhieu}</div>
-        <div className="tabular-nums mt-0.5 text-[11px] text-neutral-400">
+  const renderLoanRow = (loan, idx) => (
+    <tr key={loan.id} className="transition hover:bg-[#F9FAFB]">
+      <td className="tabular-nums border border-[#E5E7EB] px-2 py-2.5 text-center align-top text-[#4B5563]">
+        {idx + 1}
+      </td>
+      <td className="border border-[#E5E7EB] px-2.5 py-2.5 text-center align-top whitespace-nowrap">
+        <div className="inline-flex items-center justify-center gap-1">
+          <button
+            type="button"
+            onClick={() => setDetailTarget(loan)}
+            title="Xem chi tiết phiếu"
+            aria-label={`Xem chi tiết ${loan.maPhieu}`}
+            className="inline-flex h-6 w-6 items-center justify-center rounded text-[#4B5563] transition hover:bg-[#F3F4F6] hover:text-[#111827]"
+          >
+            <Eye className="h-3.5 w-3.5" />
+          </button>
+
+          {canAct && loan.trangThaiPhieu === 'ChoDuyet' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setApproveTarget(loan)}
+                title="Phê duyệt phiếu mượn"
+                aria-label={`Phê duyệt ${loan.maPhieu}`}
+                className="inline-flex h-6 w-6 items-center justify-center rounded text-[#15803D] transition hover:bg-[#DCFCE7]"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRejectTarget(loan);
+                  setRejectReason('');
+                  setRejectError('');
+                }}
+                title="Từ chối phiếu mượn"
+                aria-label={`Từ chối ${loan.maPhieu}`}
+                className="inline-flex h-6 w-6 items-center justify-center rounded text-[#DC2626] transition hover:bg-[#FEE2E2]"
+              >
+                <XCircle className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
+
+          {canAct && loan.trangThaiPhieu === 'DaDuyet' && (
+            <button
+              type="button"
+              onClick={() => openHandoverModal(loan)}
+              title="Xuất kho bàn giao QR"
+              aria-label={`Xuất kho QR ${loan.maPhieu}`}
+              className="inline-flex h-6 w-6 items-center justify-center rounded text-[#1D2126] transition hover:bg-[#E5E7EB]"
+            >
+              <QrCode className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          {canAct && loan.trangThaiPhieu === 'DangMuon' && (
+            <>
+              {loan.chiTiets.some((ct) => !ct.ngayTraThucTe) && (
+                <button
+                  type="button"
+                  onClick={() => openReturnModal(loan)}
+                  title="Nhận trả thiết bị"
+                  aria-label={`Nhận trả ${loan.maPhieu}`}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded text-[#C8102E] transition hover:bg-[#FFF1F2]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              )}
+              {loan.quaHan && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReminderTarget(loan);
+                    setReminderNote('');
+                    setReminderError('');
+                  }}
+                  title="Gửi đôn đốc quá hạn"
+                  aria-label={`Đôn đốc ${loan.maPhieu}`}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded text-[#B45309] transition hover:bg-[#FEF3C7]"
+                >
+                  <BellRing className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </>
+          )}
+
+          {canAct &&
+            (loan.trangThaiPhieu === 'DangMuon' || loan.trangThaiPhieu === 'DaHoanThanh') && (
+              <button
+                type="button"
+                onClick={() => openViolationModal(loan)}
+                title={
+                  loan.soViPhamChuaThanhToan > 0
+                    ? `Biên bản vi phạm (${loan.soViPhamChuaThanhToan} chưa thanh toán)`
+                    : 'Biên bản vi phạm'
+                }
+                aria-label={`Vi phạm ${loan.maPhieu}`}
+                className={`inline-flex h-6 w-6 items-center justify-center rounded transition ${
+                  loan.soViPhamChuaThanhToan > 0
+                    ? 'text-[#DC2626] hover:bg-[#FEE2E2]'
+                    : 'text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827]'
+                }`}
+              >
+                <AlertTriangle className="h-3.5 w-3.5" />
+              </button>
+            )}
+        </div>
+      </td>
+      <td className="border border-[#E5E7EB] px-3 py-2.5 align-top whitespace-nowrap">
+        <div className="font-mono font-semibold text-[#111827]">{loan.maPhieu}</div>
+        <div className="tabular-nums mt-0.5 text-[11px] text-[#9CA3AF]">
           {formatDateTimeVN(loan.ngayTao)}
         </div>
       </td>
-      <td className="px-3.5 py-2 align-top">
-        <div className="font-semibold text-[#1D2126]">{loan.tenNguoiMuon}</div>
-        <div className="font-mono text-[11px] text-[#5C6370]">{loan.maNguoiMuon}</div>
+      <td className="border border-[#E5E7EB] px-3 py-2.5 align-top">
+        <div className="font-medium text-[#111827]">{loan.tenNguoiMuon}</div>
+        <div className="font-mono text-[11px] text-[#6B7280]">{loan.maNguoiMuon}</div>
       </td>
-      <td className="px-3.5 py-2 align-top">
+      <td className="border border-[#E5E7EB] px-3 py-2.5 align-top">
+        <div className="tabular-nums font-medium text-[#111827]">
+          Thiết bị: {loan.chiTiets?.length || 0}
+        </div>
         {loan.chiTiets.some((ct) => ct.maQr) ? (
-          <ul className="space-y-0.5">
+          <ul className="mt-0.5 space-y-0.5 text-[11.5px] text-[#4B5563]">
             {loan.chiTiets.map((ct) => (
-              <li key={ct.id} className="text-[#1D2126]">
-                <span className="font-medium">{ct.tenMauTb}</span>{' '}
-                <span className="font-mono text-[11px] text-[#5C6370]">
+              <li key={ct.id}>
+                <span>{ct.tenMauTb}</span>{' '}
+                <span className="font-mono text-[10.5px] text-[#6B7280]">
                   ({ct.maQr || 'chưa gán'})
                 </span>
                 {ct.ngayTraThucTe && (
-                  <span className="ml-1.5 rounded-sm bg-emerald-100 px-1.5 py-0.5 text-[10.5px] text-emerald-800">
-                    Đã trả: {RETURN_CONDITION_LABELS[ct.tinhTrangKhiTra] || ct.tinhTrangKhiTra}
+                  <span className="ml-1 rounded-full bg-[#DCFCE7] px-1.5 py-0.5 text-[10px] font-medium text-[#15803D]">
+                    Đã trả
                   </span>
                 )}
               </li>
             ))}
           </ul>
         ) : (
-          <ul className="space-y-0.5 text-[#1D2126]">
+          <ul className="mt-0.5 space-y-0.5 text-[11.5px] text-[#4B5563]">
             {summarizeItems(loan.chiTiets).map((line) => (
-              <li key={line} className="font-medium">
-                {line}
-              </li>
+              <li key={line}>{line}</li>
             ))}
           </ul>
         )}
-        <div className="mt-0.5 text-[11.5px] text-[#5C6370]">{loan.mucDichSuDung}</div>
-        {loan.lyDoTuChoiHuy && (
-          <div className="mt-0.5 text-[11.5px] text-rose-700">
-            <strong>Lý do:</strong> {loan.lyDoTuChoiHuy}
-          </div>
-        )}
-        {loan.soViPhamChuaThanhToan > 0 && (
-          <div className="tabular-nums mt-0.5 text-[11.5px] font-semibold text-rose-700">
-            Nợ phạt: {formatCurrencyVND(loan.tongTienPhatChuaThanhToan)} (
-            {loan.soViPhamChuaThanhToan} biên bản)
-          </div>
-        )}
       </td>
-      <td className="tabular-nums whitespace-nowrap px-3.5 py-2 align-top text-[#1D2126]">
-        <div>{formatDateTimeVN(loan.ngayMuonDuKien)}</div>
-        <div className={loan.quaHan ? 'font-semibold text-rose-700' : 'text-[#5C6370]'}>
-          → {formatDateTimeVN(loan.hanTra)}
-        </div>
+      <td className="tabular-nums border border-[#E5E7EB] px-3 py-2.5 align-top whitespace-nowrap text-[#374151]">
+        {formatDateTimeVN(loan.ngayMuonDuKien)}
       </td>
-      <td className="px-3.5 py-2 align-top">
-        <div className="flex flex-col items-start gap-1">
+      <td
+        className={`tabular-nums border border-[#E5E7EB] px-3 py-2.5 align-top whitespace-nowrap ${
+          loan.quaHan ? 'font-semibold text-[#DC2626]' : 'text-[#374151]'
+        }`}
+      >
+        {formatDateTimeVN(loan.hanTra)}
+      </td>
+      <td className="border border-[#E5E7EB] px-2.5 py-2.5 text-center align-top">
+        <div className="inline-flex flex-col items-center gap-1">
           <StatusBadge status={loan.trangThaiPhieu} />
           {loan.quaHan && (
-            <span className="whitespace-nowrap rounded-sm border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10.5px] font-medium text-rose-800">
+            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FEE2E2] px-2 py-0.5 text-[11px] font-medium text-[#DC2626]">
               Quá hạn
             </span>
           )}
           {!loan.quaHan && loan.sapDenHan24h && (
-            <span className="whitespace-nowrap rounded-sm border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-800">
-              Sắp đến hạn (&lt;24h)
+            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10.5px] font-medium text-[#B45309]">
+              Sắp đến hạn
             </span>
           )}
           {loan.coYeuCauGiaHanChoDuyet && (
-            <span className="whitespace-nowrap rounded-sm border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10.5px] font-medium text-sky-800">
-              Chờ duyệt gia hạn
+            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#E0F2FE] px-2 py-0.5 text-[10.5px] font-medium text-[#0369A1]">
+              Chờ gia hạn
             </span>
           )}
         </div>
       </td>
-      <td className="px-3.5 py-2 text-right align-top">
-        {!canAct ? (
-          <span className="text-neutral-300">Chỉ xem</span>
-        ) : loan.trangThaiPhieu === 'ChoDuyet' ? (
-          <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
-            <button
-              type="button"
-              onClick={() => {
-                setRejectTarget(loan);
-                setRejectReason('');
-                setRejectError('');
-              }}
-              className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-2 py-1 font-semibold text-[#C8102E] hover:bg-rose-100"
-            >
-              <XCircle className="h-3.5 w-3.5" />
-              Từ chối
-            </button>
-            <button
-              type="button"
-              onClick={() => setApproveTarget(loan)}
-              className="inline-flex items-center gap-1 rounded bg-[#C8102E] px-2 py-1 font-semibold text-white hover:bg-[#A30D25]"
-            >
-              <ClipboardCheck className="h-3.5 w-3.5" />
-              Phê duyệt
-            </button>
+      <td className="max-w-[240px] border border-[#E5E7EB] px-3 py-2.5 align-top text-[#4B5563]">
+        <div className="line-clamp-2">{loan.mucDichSuDung || '—'}</div>
+        {loan.lyDoTuChoiHuy && (
+          <div className="mt-0.5 text-[11px] text-[#DC2626]">
+            <strong>Lý do:</strong> {loan.lyDoTuChoiHuy}
           </div>
-        ) : loan.trangThaiPhieu === 'DaDuyet' ? (
-          <button
-            type="button"
-            onClick={() => openHandoverModal(loan)}
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-[#2E333A] px-2.5 py-1 font-semibold text-white hover:bg-[#1E2228]"
-          >
-            <PackageCheck className="h-3.5 w-3.5" />
-            Xuất kho QR
-          </button>
-        ) : loan.trangThaiPhieu === 'DangMuon' ? (
-          <div className="flex flex-wrap justify-end gap-1.5">
-            {loan.chiTiets.some((ct) => !ct.ngayTraThucTe) && (
-              <button
-                type="button"
-                onClick={() => openReturnModal(loan)}
-                className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-[#C8102E] px-2 py-1 font-semibold text-white hover:bg-[#A30D25]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Nhận trả
-              </button>
-            )}
-            {loan.quaHan && (
-              <button
-                type="button"
-                onClick={() => {
-                  setReminderTarget(loan);
-                  setReminderNote('');
-                  setReminderError('');
-                }}
-                className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-amber-300 bg-amber-50 px-2 py-1 font-semibold text-amber-900 hover:bg-amber-100"
-              >
-                <BellRing className="h-3.5 w-3.5" />
-                Đôn đốc
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => openViolationModal(loan)}
-              className={`inline-flex items-center gap-1 whitespace-nowrap rounded border px-2 py-1 font-semibold ${
-                loan.soViPhamChuaThanhToan > 0
-                  ? 'border-rose-300 bg-rose-50 text-[#C8102E] hover:bg-rose-100'
-                  : 'border-[#D8DCE3] bg-white text-[#1D2126] hover:bg-neutral-50'
-              }`}
-            >
-              <AlertTriangle className="h-3.5 w-3.5" />
-              Vi phạm
-              {loan.soViPhamChuaThanhToan > 0 && ` (${loan.soViPhamChuaThanhToan})`}
-            </button>
+        )}
+        {loan.soViPhamChuaThanhToan > 0 && (
+          <div className="tabular-nums mt-0.5 text-[11px] font-semibold text-[#DC2626]">
+            Nợ phạt: {formatCurrencyVND(loan.tongTienPhatChuaThanhToan)} (
+            {loan.soViPhamChuaThanhToan} BB)
           </div>
-        ) : loan.trangThaiPhieu === 'DaHoanThanh' ? (
-          <button
-            type="button"
-            onClick={() => openViolationModal(loan)}
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 py-1 font-medium text-[#1D2126] hover:bg-neutral-50"
-          >
-            <AlertTriangle className="h-3.5 w-3.5" />
-            Vi phạm
-          </button>
-        ) : (
-          <span className="text-neutral-300">—</span>
         )}
       </td>
     </tr>
   );
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-[#1D2126]">
-            Duyệt phiếu và giao nhận thiết bị
-          </h1>
-          <p className="mt-0.5 text-[13px] text-slate-500">
-            Xét duyệt giữ chỗ, xử lý gia hạn, bàn giao bằng mã QR, nhận trả và quản lý vi phạm.
-          </p>
-        </div>
+    <div className="space-y-3.5">
+      {/* Page Heading */}
+      <div>
+        <h1 className="text-[19px] font-bold tracking-tight text-[#111827]">
+          Quản lý mượn, trả
+        </h1>
       </div>
 
       {!canAct && (
@@ -873,304 +982,560 @@ export default function LoanManagementPage() {
         </div>
       )}
 
-      {/* Unified Notebook Tabs Ledger Sheet (Hình 3.21) */}
-      <div className="overflow-hidden rounded border border-[#D8DCE3] bg-white">
-        <form
-          onSubmit={handleSearch}
-          className="flex flex-col items-stretch gap-2.5 border-b border-[#E8EBF0] bg-[#F9FAFB] px-3.5 py-2 sm:flex-row sm:items-center"
-        >
-          <div className="flex shrink-0 items-center gap-2 text-xs font-semibold text-[#1D2126]">
-            <QrCode className="h-4 w-4 text-[#C8102E]" />
-            Tìm mã QR hoặc phiếu
-          </div>
+      {/* Horizontal Underline Tabs */}
+      <div className="flex flex-wrap gap-6 border-b border-[#E5E7EB] text-[13.5px]">
+        {VIEW_TABS.map((tab) => {
+          const active = viewTab === tab.key;
+          const showBadge = tab.key === 'EXTENSIONS' && pendingExtensions.length > 0;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setViewTab(tab.key)}
+              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 pt-1 pb-2.5 whitespace-nowrap transition ${
+                active
+                  ? 'border-[#C8102E] font-semibold text-[#C8102E]'
+                  : 'border-transparent font-medium text-[#6B7280] hover:text-[#111827]'
+              }`}
+            >
+              <span>{tab.label}</span>
+              {showBadge && (
+                <span className="tabular-nums rounded-full bg-[#FEE2E2] px-1.5 py-0.5 text-[11px] font-semibold text-[#DC2626]">
+                  {pendingExtensions.length}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Single-Row Inline Filter & Action Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <form onSubmit={handleSearch} className="flex flex-1 flex-wrap items-center gap-2 text-xs">
+          {viewTab !== 'EXTENSIONS' && (
+            <>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                aria-label="Lọc theo tình trạng phiếu"
+                className="h-8 rounded border border-[#D1D5DB] bg-white px-2.5 text-xs text-[#374151] focus:border-[#C8102E] focus:outline-none"
+              >
+                {STATUS_OPTIONS.map((opt) => {
+                  const count =
+                    opt.key === 'ALL'
+                      ? allLoans.length
+                      : allLoans.filter((pm) => matchesTab(pm, opt.key)).length;
+                  return (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.key === 'ALL' ? opt.label : `${opt.label} (${count})`}
+                    </option>
+                  );
+                })}
+              </select>
+
+              <input
+                type="date"
+                value={filterFromDate}
+                onChange={(e) => setFilterFromDate(e.target.value)}
+                aria-label="Từ ngày mượn"
+                title="Từ ngày mượn"
+                className="h-8 rounded border border-[#D1D5DB] bg-white px-2.5 text-xs text-[#374151] focus:border-[#C8102E] focus:outline-none"
+              />
+
+              <input
+                type="date"
+                value={filterToDate}
+                onChange={(e) => setFilterToDate(e.target.value)}
+                aria-label="Đến ngày trả"
+                title="Đến ngày trả"
+                className="h-8 rounded border border-[#D1D5DB] bg-white px-2.5 text-xs text-[#374151] focus:border-[#C8102E] focus:outline-none"
+              />
+            </>
+          )}
+
           <input
             type="text"
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
-            placeholder="Nhập mã phiếu (PM...), mã QR (QR-TB-...), người mượn hoặc tên thiết bị"
-            className="flex-1 rounded border border-[#D8DCE3] bg-white px-3 py-1.5 font-mono text-xs text-[#1D2126] focus:border-[#C8102E] focus:outline-none focus:ring-2 focus:ring-[#C8102E]/15"
+            placeholder="Mã phiếu mượn, mã QR, người mượn..."
+            className="h-8 min-w-[200px] flex-1 rounded border border-[#D1D5DB] bg-white px-3 text-xs text-[#111827] focus:border-[#C8102E] focus:outline-none sm:max-w-[260px]"
           />
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 rounded bg-[#C8102E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#A30D25]"
-            >
-              <Search className="h-3.5 w-3.5" />
-              Tìm
-            </button>
-            <button
-              type="button"
-              onClick={handleReset}
-              className="inline-flex items-center gap-1.5 rounded border border-[#D8DCE3] bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Tải lại
-            </button>
-          </div>
+
+          <button
+            type="submit"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded bg-[#C8102E] px-3.5 text-xs font-semibold text-white transition hover:bg-[#A30D25]"
+          >
+            <Search className="h-3.5 w-3.5" />
+            Tìm kiếm
+          </button>
         </form>
 
-        <div className="flex flex-wrap border-b border-[#E8EBF0] px-2 text-xs">
-          {NOTEBOOK_TABS.map((tab) => {
-            const count =
-              tab.key === 'CHO_GIA_HAN'
-                ? pendingExtensions.length
-                : allLoans.filter((pm) => matchesTab(pm, tab.key)).length;
-            const active = activeTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setActiveTab(tab.key)}
-                className={`flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 whitespace-nowrap transition ${
-                  active
-                    ? 'border-[#C8102E] font-semibold text-[#C8102E]'
-                    : 'border-transparent text-slate-500 hover:text-[#1D2126]'
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={`tabular-nums rounded-sm px-1.5 py-0.5 text-[11px] font-medium ${
-                    tab.danger && count > 0
-                      ? 'bg-rose-100 text-rose-700'
-                      : active
-                      ? 'bg-[#FFF1F2] text-[#C8102E]'
-                      : 'bg-[#F1F3F6] text-slate-600'
-                  }`}
-                >
-                  {count}
-                </span>
-              </button>
-            );
-          })}
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex h-8 items-center gap-1.5 rounded border border-[#D1D5DB] bg-white px-3 text-xs font-medium text-[#374151] transition hover:bg-[#F9FAFB]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Tải lại
+          </button>
+          {viewTab !== 'EXTENSIONS' && (
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={visibleLoans.length === 0}
+              className="inline-flex h-8 items-center gap-1.5 rounded bg-[#C8102E] px-3 text-xs font-semibold text-white transition hover:bg-[#A30D25] disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Xuất excel
+            </button>
+          )}
         </div>
+      </div>
 
-        {/* MISA EMIS-style Schedule Filter & Day Grouping Bar */}
-        {activeTab !== 'CHO_GIA_HAN' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8EBF0] bg-[#F9FAFB] px-4 py-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex overflow-hidden rounded border border-[#D8DCE3] bg-white p-0.5">
+      {/* Weekly Calendar Filter Bar (shown on Schedule tab) */}
+      {viewTab === 'SCHEDULE' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded border border-[#D1D5DB] bg-white">
+              <button
+                type="button"
+                onClick={() => setWeekOffset((w) => w - 1)}
+                className="px-2 py-1 text-[#4B5563] hover:bg-[#F3F4F6] hover:text-[#111827]"
+                aria-label="Tuần trước"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <span className="tabular-nums inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 text-[11.5px] font-semibold text-[#111827]">
+                <CalendarDays className="h-3.5 w-3.5 text-[#C8102E]" />
+                Tuần {weekNumber}: {formatShortDate(weekMonday)} – {formatShortDate(weekSunday)}
+              </span>
+              <button
+                type="button"
+                onClick={() => setWeekOffset((w) => w + 1)}
+                className="px-2 py-1 text-[#4B5563] hover:bg-[#F3F4F6] hover:text-[#111827]"
+                aria-label="Tuần sau"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1">
+              {WEEKDAY_FILTERS.map((wf) => (
                 <button
+                  key={wf.key}
                   type="button"
-                  onClick={() => {
-                    setScheduleMode('ALL');
-                    setWeekdayFilter('ALL');
-                  }}
-                  className={`whitespace-nowrap rounded-sm px-2.5 py-1 text-[11px] font-medium transition ${
-                    scheduleMode === 'ALL'
-                      ? 'bg-[#262A30] text-white'
-                      : 'text-[#5C6370] hover:text-[#1D2126]'
+                  onClick={() => setWeekdayFilter(wf.key)}
+                  className={`whitespace-nowrap rounded border px-2 py-0.5 text-[11px] font-medium transition ${
+                    weekdayFilter === wf.key
+                      ? 'border-[#C8102E] bg-[#C8102E] text-white'
+                      : 'border-[#D1D5DB] bg-white text-[#4B5563] hover:bg-[#F3F4F6] hover:text-[#111827]'
                   }`}
                 >
-                  Tất cả thời gian
+                  {wf.label}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setScheduleMode('WEEK')}
-                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-2.5 py-1 text-[11px] font-medium transition ${
-                    scheduleMode === 'WEEK'
-                      ? 'bg-[#262A30] text-white'
-                      : 'text-[#5C6370] hover:text-[#1D2126]'
-                  }`}
-                >
-                  <CalendarDays className="h-3 w-3" />
-                  Theo tuần
-                </button>
+              ))}
+            </div>
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[11.5px] font-medium text-[#374151]">
+            <input
+              type="checkbox"
+              checked={groupByDay}
+              onChange={(e) => setGroupByDay(e.target.checked)}
+              className="rounded-sm border-[#D1D5DB] accent-[#C8102E]"
+            />
+            Nhóm theo ngày
+          </label>
+        </div>
+      )}
+
+      {/* Main Content Table */}
+      <div>
+        {loading ? (
+          <div className="flex h-44 items-center justify-center rounded border border-[#E5E7EB] text-sm text-[#6B7280]">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#C8102E]" />
+            Đang tải danh sách phiếu mượn...
+          </div>
+        ) : viewTab === 'EXTENSIONS' ? (
+          pendingExtensions.length === 0 ? (
+            <div className="rounded border border-dashed border-[#D1D5DB] p-8 text-center text-sm text-[#9CA3AF]">
+              Hiện không có yêu cầu gia hạn nào chờ duyệt.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse border border-[#E5E7EB] text-left text-xs">
+                <thead className="bg-[#F8FAFC] text-[#374151]">
+                  <tr>
+                    <th className="w-11 border border-[#E5E7EB] px-2 py-2.5 text-center font-semibold">
+                      STT
+                    </th>
+                    <th className="border border-[#E5E7EB] px-3 py-2.5 text-center font-semibold">
+                      Hành động
+                    </th>
+                    <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold">
+                      Mã phiếu
+                    </th>
+                    <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold">
+                      Người mượn
+                    </th>
+                    <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold">
+                      Thiết bị
+                    </th>
+                    <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold">
+                      Hạn trả cũ → Đề xuất
+                    </th>
+                    <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold">
+                      Lý do gia hạn
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pendingExtensions.map((yc, idx) => (
+                    <tr key={yc.id} className="transition hover:bg-[#F9FAFB]">
+                      <td className="tabular-nums border border-[#E5E7EB] px-2 py-2.5 text-center align-top text-[#4B5563]">
+                        {idx + 1}
+                      </td>
+                      <td className="border border-[#E5E7EB] px-2.5 py-2.5 text-center align-top whitespace-nowrap">
+                        {!canAct ? (
+                          <span className="text-[#9CA3AF]">Chỉ xem</span>
+                        ) : (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setApproveExtTarget(yc)}
+                              title="Phê duyệt gia hạn"
+                              aria-label={`Phê duyệt gia hạn ${yc.maPhieu}`}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded text-[#15803D] transition hover:bg-[#DCFCE7]"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRejectExtTarget(yc);
+                                setRejectExtReason('');
+                                setRejectExtError('');
+                              }}
+                              title="Từ chối gia hạn"
+                              aria-label={`Từ chối gia hạn ${yc.maPhieu}`}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded text-[#DC2626] transition hover:bg-[#FEE2E2]"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                      <td className="border border-[#E5E7EB] px-3 py-2.5 align-top whitespace-nowrap">
+                        <div className="font-mono font-semibold text-[#111827]">{yc.maPhieu}</div>
+                        <div className="mt-0.5 text-[11px] text-[#9CA3AF]">
+                          Gửi: {formatDateTimeVN(yc.ngayYeuCau)}
+                        </div>
+                      </td>
+                      <td className="border border-[#E5E7EB] px-3 py-2.5 align-top">
+                        <div className="font-medium text-[#111827]">{yc.tenNguoiMuon}</div>
+                        <div className="font-mono text-[11px] text-[#6B7280]">{yc.maNguoiMuon}</div>
+                      </td>
+                      <td className="border border-[#E5E7EB] px-3 py-2.5 align-top text-[#374151]">
+                        <ul className="space-y-0.5">
+                          {(yc.tomTatThietBi || []).map((line) => (
+                            <li key={line}>{line}</li>
+                          ))}
+                        </ul>
+                      </td>
+                      <td className="tabular-nums border border-[#E5E7EB] px-3 py-2.5 align-top whitespace-nowrap">
+                        <div className="text-[#6B7280]">Cũ: {formatDateTimeVN(yc.hanTraCu)}</div>
+                        <div className="font-semibold text-[#0369A1]">
+                          Mới: {formatDateTimeVN(yc.hanTraDeXuat)}
+                        </div>
+                      </td>
+                      <td className="max-w-xs border border-[#E5E7EB] px-3 py-2.5 align-top text-[#374151]">
+                        {yc.lyDoGiaHan}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : visibleLoans.length === 0 ? (
+          <div className="rounded border border-dashed border-[#D1D5DB] p-8 text-center text-sm text-[#9CA3AF]">
+            Không tìm thấy phiếu mượn nào phù hợp với điều kiện lọc.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse border border-[#E5E7EB] text-left text-xs">
+              <thead className="bg-[#F8FAFC] text-[#374151]">
+                <tr>
+                  <th className="w-11 border border-[#E5E7EB] px-2 py-2.5 text-center font-semibold">
+                    STT
+                  </th>
+                  <th className="border border-[#E5E7EB] px-2.5 py-2.5 text-center font-semibold whitespace-nowrap">
+                    Hành động
+                  </th>
+                  <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold whitespace-nowrap">
+                    Mã phiếu mượn
+                  </th>
+                  <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold whitespace-nowrap">
+                    Người mượn
+                  </th>
+                  <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold whitespace-nowrap">
+                    Số lượng &amp; Thiết bị
+                  </th>
+                  <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold whitespace-nowrap">
+                    Ngày mượn
+                  </th>
+                  <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold whitespace-nowrap">
+                    Ngày trả
+                  </th>
+                  <th className="border border-[#E5E7EB] px-2.5 py-2.5 text-center font-semibold whitespace-nowrap">
+                    Tình trạng
+                  </th>
+                  <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold whitespace-nowrap">
+                    Ghi chú / Mục đích
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {groupedLoanSections
+                  ? (() => {
+                      let runningIdx = 0;
+                      return groupedLoanSections.map(([dayKey, dayLoans]) => (
+                        <Fragment key={`grp-${dayKey}`}>
+                          <tr className="bg-[#F3F4F6]">
+                            <td
+                              colSpan={9}
+                              className="tabular-nums border border-[#E5E7EB] border-l-[3px] border-l-[#C8102E] px-3 py-1.5 text-[11.5px] font-semibold text-[#111827]"
+                            >
+                              {formatDayGroupHeader(dayKey)} — {dayLoans.length} phiếu
+                            </td>
+                          </tr>
+                          {dayLoans.map((loan) => {
+                            const rowIdx = runningIdx;
+                            runningIdx += 1;
+                            return renderLoanRow(loan, rowIdx);
+                          })}
+                        </Fragment>
+                      ));
+                    })()
+                  : visibleLoans.map((loan, idx) => renderLoanRow(loan, idx))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-2 text-xs text-[#6B7280]">
+        <span>
+          Tổng số bản ghi:{' '}
+          <strong className="tabular-nums text-[#111827]">
+            {viewTab === 'EXTENSIONS' ? pendingExtensions.length : visibleLoans.length}
+          </strong>
+        </span>
+        {viewTab !== 'EXTENSIONS' && statusFilter !== 'ALL' && (
+          <button
+            type="button"
+            onClick={() => setStatusFilter('ALL')}
+            className="text-[#C8102E] hover:underline"
+          >
+            Xem tất cả tình trạng
+          </button>
+        )}
+      </div>
+
+      {/* Modal 0: Loan Detail Modal */}
+      {detailTarget && (
+        <ModalShell
+          title={`Chi tiết phiếu mượn ${detailTarget.maPhieu}`}
+          onClose={() => setDetailTarget(null)}
+          maxWidth="max-w-2xl"
+        >
+          <div className="space-y-4 p-5 text-xs text-[#374151]">
+            <div className="grid grid-cols-1 gap-3 rounded border border-[#E5E7EB] bg-[#F8FAFC] p-3.5 sm:grid-cols-2">
+              <div>
+                <div className="text-[11px] text-[#6B7280]">Người mượn</div>
+                <div className="mt-0.5 font-semibold text-[#111827]">
+                  {detailTarget.tenNguoiMuon}{' '}
+                  <span className="font-mono font-normal text-[#6B7280]">
+                    ({detailTarget.maNguoiMuon})
+                  </span>
+                </div>
               </div>
-
-              {scheduleMode === 'WEEK' && (
-                <>
-                  <div className="inline-flex items-center rounded border border-[#D8DCE3] bg-white">
-                    <button
-                      type="button"
-                      onClick={() => setWeekOffset((w) => w - 1)}
-                      className="px-1.5 py-1 text-[#5C6370] hover:bg-neutral-100 hover:text-[#1D2126]"
-                      aria-label="Tuần trước"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="tabular-nums whitespace-nowrap px-2 py-1 text-[11px] font-semibold text-[#1D2126]">
-                      Tuần {weekNumber}: {formatShortDate(weekMonday)} –{' '}
-                      {formatShortDate(weekSunday)}
+              <div>
+                <div className="text-[11px] text-[#6B7280]">Tình trạng</div>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <StatusBadge status={detailTarget.trangThaiPhieu} />
+                  {detailTarget.quaHan && (
+                    <span className="inline-flex items-center rounded-full bg-[#FEE2E2] px-2 py-0.5 text-[11px] font-medium text-[#DC2626]">
+                      Quá hạn
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setWeekOffset((w) => w + 1)}
-                      className="px-1.5 py-1 text-[#5C6370] hover:bg-neutral-100 hover:text-[#1D2126]"
-                      aria-label="Tuần sau"
-                    >
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[#6B7280]">Ngày mượn dự kiến</div>
+                <div className="tabular-nums mt-0.5 font-medium text-[#111827]">
+                  {formatDateTimeVN(detailTarget.ngayMuonDuKien)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[#6B7280]">Hạn trả</div>
+                <div
+                  className={`tabular-nums mt-0.5 font-medium ${
+                    detailTarget.quaHan ? 'text-[#DC2626]' : 'text-[#111827]'
+                  }`}
+                >
+                  {formatDateTimeVN(detailTarget.hanTra)}
+                </div>
+              </div>
+              <div className="sm:col-span-2">
+                <div className="text-[11px] text-[#6B7280]">Mục đích sử dụng</div>
+                <div className="mt-0.5 text-[#111827]">{detailTarget.mucDichSuDung || '—'}</div>
+              </div>
+              {detailTarget.lyDoTuChoiHuy && (
+                <div className="sm:col-span-2">
+                  <div className="text-[11px] text-[#DC2626]">Lý do từ chối / hủy</div>
+                  <div className="mt-0.5 font-medium text-[#DC2626]">
+                    {detailTarget.lyDoTuChoiHuy}
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-1">
-                    {WEEKDAY_FILTERS.map((wf) => (
-                      <button
-                        key={wf.key}
-                        type="button"
-                        onClick={() => setWeekdayFilter(wf.key)}
-                        className={`whitespace-nowrap rounded-sm border px-2 py-0.5 text-[11px] font-medium transition ${
-                          weekdayFilter === wf.key
-                            ? 'border-[#C8102E] bg-[#C8102E] text-white'
-                            : 'border-[#D8DCE3] bg-white text-[#5C6370] hover:bg-neutral-50 hover:text-[#1D2126]'
-                        }`}
-                      >
-                        {wf.label}
-                      </button>
-                    ))}
-                  </div>
-                </>
+                </div>
               )}
             </div>
 
-            <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[11.5px] font-medium text-[#1D2126]">
-              <input
-                type="checkbox"
-                checked={groupByDay}
-                onChange={(e) => setGroupByDay(e.target.checked)}
-                className="rounded-sm border-[#D8DCE3] accent-[#C8102E]"
-              />
-              Nhóm theo ngày
-            </label>
-          </div>
-        )}
-
-        <div className="p-4">
-          {loading ? (
-            <div className="flex h-40 items-center justify-center text-sm text-slate-500">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#C8102E]" />
-              Đang tải danh sách phiếu mượn...
-            </div>
-          ) : activeTab === 'CHO_GIA_HAN' ? (
-            pendingExtensions.length === 0 ? (
-              <div className="rounded border border-dashed border-slate-300 p-8 text-center text-sm text-slate-400">
-                Hiện không có yêu cầu gia hạn nào chờ duyệt.
-              </div>
-            ) : (
-              <div className="overflow-x-auto rounded border border-slate-200">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+            <div>
+              <h4 className="mb-2 text-xs font-semibold text-[#111827]">
+                Danh sách thiết bị ({detailTarget.chiTiets?.length || 0})
+              </h4>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse border border-[#E5E7EB] text-left text-xs">
+                  <thead className="bg-[#F8FAFC] text-[#374151]">
                     <tr>
-                      <th className="px-3.5 py-2 font-semibold">Mã phiếu</th>
-                      <th className="px-3.5 py-2 font-semibold">Người mượn</th>
-                      <th className="px-3.5 py-2 font-semibold">Thiết bị</th>
-                      <th className="px-3.5 py-2 font-semibold">Hạn trả cũ → Đề xuất</th>
-                      <th className="px-3.5 py-2 font-semibold">Lý do gia hạn</th>
-                      <th className="px-3.5 py-2 text-right font-semibold">Thao tác</th>
+                      <th className="w-10 border border-[#E5E7EB] px-2 py-2 text-center font-semibold">
+                        #
+                      </th>
+                      <th className="border border-[#E5E7EB] px-3 py-2 font-semibold">
+                        Mẫu thiết bị
+                      </th>
+                      <th className="border border-[#E5E7EB] px-3 py-2 font-semibold">
+                        Mã QR / Cá thể
+                      </th>
+                      <th className="border border-[#E5E7EB] px-3 py-2 font-semibold">
+                        Tình trạng trả
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {pendingExtensions.map((yc) => (
-                      <tr key={yc.id} className="hover:bg-slate-50">
-                        <td className="px-3.5 py-2 align-top">
-                          <div className="font-mono font-bold text-[#2E333A]">{yc.maPhieu}</div>
-                          <div className="mt-0.5 text-slate-400">
-                            Gửi: {formatDateTimeVN(yc.ngayYeuCau)}
-                          </div>
+                  <tbody>
+                    {(detailTarget.chiTiets || []).map((ct, i) => (
+                      <tr key={ct.id}>
+                        <td className="tabular-nums border border-[#E5E7EB] px-2 py-2 text-center text-[#6B7280]">
+                          {i + 1}
                         </td>
-                        <td className="px-3.5 py-2 align-top">
-                          <div className="font-semibold text-slate-900">{yc.tenNguoiMuon}</div>
-                          <div className="font-mono text-slate-500">{yc.maNguoiMuon}</div>
+                        <td className="border border-[#E5E7EB] px-3 py-2 font-medium text-[#111827]">
+                          {ct.tenMauTb}
                         </td>
-                        <td className="px-3.5 py-2 align-top text-slate-700">
-                          <ul className="space-y-0.5">
-                            {(yc.tomTatThietBi || []).map((line) => (
-                              <li key={line} className="font-medium">
-                                {line}
-                              </li>
-                            ))}
-                          </ul>
+                        <td className="border border-[#E5E7EB] px-3 py-2 font-mono text-[#4B5563]">
+                          {ct.maQr || 'Chưa gán cá thể'}
                         </td>
-                        <td className="px-3.5 py-2 align-top">
-                          <div className="text-slate-500">
-                            Cũ: {formatDateTimeVN(yc.hanTraCu)}
-                          </div>
-                          <div className="font-semibold text-sky-700">
-                            Mới: {formatDateTimeVN(yc.hanTraDeXuat)}
-                          </div>
-                        </td>
-                        <td className="max-w-xs px-3.5 py-2 align-top text-slate-700">
-                          {yc.lyDoGiaHan}
-                        </td>
-                        <td className="px-3.5 py-2 text-right align-top">
-                          {!canAct ? (
-                            <span className="text-slate-300">Chỉ xem</span>
-                          ) : (
-                            <div className="flex flex-wrap justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRejectExtTarget(yc);
-                                  setRejectExtReason('');
-                                  setRejectExtError('');
-                                }}
-                                className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-2.5 py-1.5 font-semibold text-[#C8102E] hover:bg-rose-100"
-                              >
-                                <XCircle className="h-3.5 w-3.5" />
-                                Từ chối
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setApproveExtTarget(yc)}
-                                className="inline-flex items-center gap-1 rounded bg-[#C8102E] px-2.5 py-1.5 font-semibold text-white hover:bg-[#A50D26]"
-                              >
-                                <ClipboardCheck className="h-3.5 w-3.5" />
-                                Phê duyệt
-                              </button>
-                            </div>
-                          )}
+                        <td className="border border-[#E5E7EB] px-3 py-2">
+                          {ct.ngayTraThucTe
+                            ? RETURN_CONDITION_LABELS[ct.tinhTrangKhiTra] || ct.tinhTrangKhiTra
+                            : 'Chưa trả'}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            )
-          ) : visibleLoans.length === 0 ? (
-            <div className="rounded border border-dashed border-slate-300 p-8 text-center text-sm text-slate-400">
-              Không có phiếu mượn nào trong mục này.
             </div>
-          ) : (
-            <div className="overflow-x-auto rounded border border-slate-200">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                  <tr>
-                    <th className="px-3.5 py-2 font-semibold">Mã phiếu</th>
-                    <th className="px-3.5 py-2 font-semibold">Người mượn</th>
-                    <th className="px-3.5 py-2 font-semibold">Thiết bị / Cá thể QR</th>
-                    <th className="px-3.5 py-2 font-semibold">Khung giờ</th>
-                    <th className="px-3.5 py-2 font-semibold">Trạng thái</th>
-                    <th className="px-3.5 py-2 text-right font-semibold">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E8EBF0]">
-                  {groupedLoanSections
-                    ? groupedLoanSections.map(([dayKey, dayLoans]) => (
-                        <Fragment key={`grp-${dayKey}`}>
-                          <tr className="bg-[#F3F4F6]">
-                            <td
-                              colSpan={6}
-                              className="tabular-nums border-l-[3px] border-l-[#262A30] px-3.5 py-1.5 text-[11.5px] font-semibold text-[#1D2126]"
-                            >
-                              {formatDayGroupHeader(dayKey)} — {dayLoans.length} phiếu
-                            </td>
-                          </tr>
-                          {dayLoans.map(renderLoanRow)}
-                        </Fragment>
-                      ))
-                    : visibleLoans.map(renderLoanRow)}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+          </div>
 
-        <div className="border-t border-slate-100 bg-slate-50 px-5 py-2.5 text-xs text-slate-500">
-          Tổng số mục trong tab:{' '}
-          <strong className="text-slate-800">
-            {activeTab === 'CHO_GIA_HAN' ? pendingExtensions.length : visibleLoans.length}
-          </strong>
-        </div>
-      </div>
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#E5E7EB] px-5 py-3">
+            {canAct && detailTarget.trangThaiPhieu === 'ChoDuyet' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailTarget;
+                    setDetailTarget(null);
+                    setRejectTarget(target);
+                    setRejectReason('');
+                    setRejectError('');
+                  }}
+                  className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-[#C8102E] hover:bg-rose-100"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  Từ chối
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailTarget;
+                    setDetailTarget(null);
+                    setApproveTarget(target);
+                  }}
+                  className="inline-flex items-center gap-1 rounded bg-[#C8102E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#A30D25]"
+                >
+                  <ClipboardCheck className="h-3.5 w-3.5" />
+                  Phê duyệt
+                </button>
+              </>
+            )}
+            {canAct && detailTarget.trangThaiPhieu === 'DaDuyet' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = detailTarget;
+                  setDetailTarget(null);
+                  openHandoverModal(target);
+                }}
+                className="inline-flex items-center gap-1 rounded bg-[#262A30] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E2228]"
+              >
+                <PackageCheck className="h-3.5 w-3.5" />
+                Xuất kho QR
+              </button>
+            )}
+            {canAct &&
+              detailTarget.trangThaiPhieu === 'DangMuon' &&
+              detailTarget.chiTiets.some((ct) => !ct.ngayTraThucTe) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailTarget;
+                    setDetailTarget(null);
+                    openReturnModal(target);
+                  }}
+                  className="inline-flex items-center gap-1 rounded bg-[#C8102E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#A30D25]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Nhận trả
+                </button>
+              )}
+            {canAct &&
+              (detailTarget.trangThaiPhieu === 'DangMuon' ||
+                detailTarget.trangThaiPhieu === 'DaHoanThanh') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailTarget;
+                    setDetailTarget(null);
+                    openViolationModal(target);
+                  }}
+                  className="inline-flex items-center gap-1 rounded border border-[#D1D5DB] bg-white px-3 py-1.5 text-xs font-medium text-[#374151] hover:bg-[#F9FAFB]"
+                >
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  Vi phạm
+                </button>
+              )}
+            <button
+              type="button"
+              onClick={() => setDetailTarget(null)}
+              className="rounded border border-[#D1D5DB] bg-white px-3.5 py-1.5 text-xs font-medium text-[#374151] hover:bg-[#F9FAFB]"
+            >
+              Đóng
+            </button>
+          </div>
+        </ModalShell>
+      )}
 
       {/* Modal 1: Approve Confirmation (U9) */}
       {approveTarget && (

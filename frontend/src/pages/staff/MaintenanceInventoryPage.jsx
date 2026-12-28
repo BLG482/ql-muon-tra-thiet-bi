@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   CheckCircle2,
@@ -43,8 +44,12 @@ function todayIsoDate() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+const VALID_TABS = new Set(TABS.map((t) => t.key));
+
 export default function MaintenanceInventoryPage() {
-  const [activeTab, setActiveTab] = useState('UNITS');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = VALID_TABS.has(searchParams.get('tab')) ? searchParams.get('tab') : 'UNITS';
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [feedback, setFeedback] = useState(null);
 
   // Common lookup data
@@ -204,6 +209,19 @@ export default function MaintenanceInventoryPage() {
     loadMaintenances('ALL', '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    const resolved = VALID_TABS.has(tabParam) ? tabParam : 'UNITS';
+    if (resolved !== activeTab) {
+      setActiveTab(resolved);
+      setFeedback(null);
+      if (resolved === 'INVENTORY') loadInventories();
+      else if (resolved === 'MAINTENANCE') loadMaintenances(mtFilter, mtKeyword);
+      else loadUnits();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   // ==================== U14 HANDLERS ====================
 
@@ -607,9 +625,9 @@ export default function MaintenanceInventoryPage() {
         </div>
       )}
 
-      {/* Main Notebook Tabs Container */}
-      <div className="overflow-hidden rounded border border-[#D8DCE3] bg-white">
-        <div className="flex flex-wrap border-b border-[#E8EBF0] px-2 text-xs">
+      {/* Main Underline Tabs Container */}
+      <div className="bg-white">
+        <div className="flex flex-wrap gap-5 border-b border-[#E5E7EB] text-[13px]">
           {TABS.map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.key;
@@ -619,12 +637,13 @@ export default function MaintenanceInventoryPage() {
                 type="button"
                 onClick={() => {
                   setActiveTab(t.key);
+                  setSearchParams({ tab: t.key }, { replace: true });
                   setFeedback(null);
                 }}
-                className={`flex shrink-0 items-center gap-1.5 border-b-2 px-3.5 py-2 whitespace-nowrap transition ${
+                className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 pb-2.5 pt-1 whitespace-nowrap transition ${
                   active
                     ? 'border-[#C8102E] font-semibold text-[#C8102E]'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                    : 'border-transparent text-[#6B7280] hover:text-[#111827]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -636,7 +655,7 @@ export default function MaintenanceInventoryPage() {
 
         {/* TAB 1: UNITS & QR (U14) */}
         {activeTab === 'UNITS' && (
-          <div className="space-y-4 p-5">
+          <div className="space-y-4 py-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <form
                 onSubmit={(e) => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   Building2,
@@ -29,8 +30,14 @@ const TABS = [
   { key: 'USERS', label: 'Tài khoản & RBAC', icon: Users },
 ];
 
+const VALID_TABS = new Set(TABS.map((t) => t.key));
+
 export default function SystemAdminPage() {
-  const [activeTab, setActiveTab] = useState('CATEGORIES_ROOMS');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = VALID_TABS.has(searchParams.get('tab'))
+    ? searchParams.get('tab')
+    : 'CATEGORIES_ROOMS';
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [feedback, setFeedback] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -124,6 +131,16 @@ export default function SystemAdminPage() {
   useEffect(() => {
     loadAll();
   }, []);
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    const resolved = VALID_TABS.has(tabParam) ? tabParam : 'CATEGORIES_ROOMS';
+    if (resolved !== activeTab) {
+      setActiveTab(resolved);
+      setFeedback(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   // ==================== CATEGORY ====================
 
@@ -458,8 +475,8 @@ export default function SystemAdminPage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded border border-[#D8DCE3] bg-white">
-        <div className="flex flex-wrap border-b border-[#E8EBF0] px-2 text-xs">
+      <div className="bg-white">
+        <div className="flex flex-wrap gap-5 border-b border-[#E5E7EB] text-[13px]">
           {TABS.map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.key;
@@ -469,12 +486,13 @@ export default function SystemAdminPage() {
                 type="button"
                 onClick={() => {
                   setActiveTab(t.key);
+                  setSearchParams({ tab: t.key }, { replace: true });
                   setFeedback(null);
                 }}
-                className={`flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 whitespace-nowrap transition ${
+                className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 pb-2.5 pt-1 whitespace-nowrap transition ${
                   active
                     ? 'border-[#C8102E] font-semibold text-[#C8102E]'
-                    : 'border-transparent text-slate-500 hover:text-[#1D2126]'
+                    : 'border-transparent text-[#6B7280] hover:text-[#111827]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -490,7 +508,7 @@ export default function SystemAdminPage() {
             Đang tải dữ liệu quản trị...
           </div>
         ) : activeTab === 'CATEGORIES_ROOMS' ? (
-          <div className="grid grid-cols-1 gap-5 p-5 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 py-4 xl:grid-cols-2">
             {/* Categories Card */}
             <div className="overflow-hidden rounded border border-slate-200">
               <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3">
