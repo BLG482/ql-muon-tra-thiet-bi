@@ -2,24 +2,34 @@ import { Fragment, useMemo, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { DEFAULT_HOME_BY_ROLE } from '../../utils/constants';
+import { DEFAULT_HOME_BY_ROLE, ROLES } from '../../utils/constants';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
 
-function getBreadcrumbs(pathname, search) {
+function getBreadcrumbs(pathname, search, role) {
   const tab = new URLSearchParams(search).get('tab');
+  const isBorrower = role === ROLES.BORROWER;
 
   if (pathname === '/admin/dashboard') {
     return ['Tổng quan'];
+  }
+  if (pathname === '/admin/accounts') {
+    return ['Quản lý tài khoản'];
   }
   if (pathname === '/staff/loans') {
     return ['Mượn, trả thiết bị', 'Quản lý mượn, trả'];
   }
   if (pathname === '/borrow/catalog') {
-    return ['Mượn, trả thiết bị', 'Tra cứu & đăng ký mượn'];
+    return [
+      'Mượn, trả thiết bị',
+      isBorrower ? 'Tra cứu & đăng ký mượn' : 'Tra cứu tồn kho khả dụng',
+    ];
   }
   if (pathname === '/borrow/history') {
-    return ['Mượn, trả thiết bị', 'Lịch sử mượn trả'];
+    return [
+      'Mượn, trả thiết bị',
+      isBorrower ? 'Lịch sử mượn trả' : 'Nhật ký lịch sử mượn trả',
+    ];
   }
   if (pathname === '/staff/maintenance') {
     if (tab === 'INVENTORY') return ['Cơ sở vật chất', 'Kiểm kê kho'];
@@ -27,7 +37,6 @@ function getBreadcrumbs(pathname, search) {
     return ['Cơ sở vật chất', 'Cá thể & Tem QR'];
   }
   if (pathname === '/admin/system') {
-    if (tab === 'USERS') return ['Quản lý tài khoản'];
     if (tab === 'MODELS') return ['Quản lý khai báo', 'Mẫu thiết bị & Hình ảnh'];
     if (tab === 'POLICIES_CONFIG') return ['Quản lý khai báo', 'Chính sách & Cấu hình'];
     return ['Quản lý khai báo', 'Danh mục & Phòng kho'];
@@ -65,8 +74,8 @@ export default function MainLayout() {
 
   const homePath = DEFAULT_HOME_BY_ROLE[user?.vaiTro] || '/profile';
   const crumbs = useMemo(
-    () => getBreadcrumbs(location.pathname, location.search),
-    [location.pathname, location.search]
+    () => getBreadcrumbs(location.pathname, location.search, user?.vaiTro),
+    [location.pathname, location.search, user?.vaiTro]
   );
 
   return (

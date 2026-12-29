@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
   Ban,
-  Bell,
   CalendarPlus,
-  CheckCheck,
   CheckCircle2,
   History,
   Loader2,
@@ -14,13 +12,10 @@ import {
   RefreshCw,
   Search,
   Wallet,
-  X,
 } from 'lucide-react';
 import { muonTraApi } from '../../api/muonTraApi';
 import { useAuth } from '../../context/AuthContext';
 import {
-  NOTIFICATION_TYPE_LABELS,
-  NOTIFICATION_TYPE_STYLES,
   RETURN_CONDITION_LABELS,
   ROLES,
   STATUS_LABELS,
@@ -58,13 +53,8 @@ function toDatetimeLocalValue(isoStr, addDays = 0) {
   )}:${pad(dt.getMinutes())}`;
 }
 
-function emitUnreadCount(count) {
-  window.dispatchEvent(new CustomEvent('ptit:unread-updated', { detail: count }));
-}
-
 export default function BorrowHistoryPage() {
   const { user } = useAuth();
-  const [searchParams] = useSearchParams();
   const isBorrower = user?.vaiTro === ROLES.BORROWER;
   const isAuditor = user?.vaiTro === ROLES.STAFF || user?.vaiTro === ROLES.ADMIN;
 
@@ -75,9 +65,6 @@ export default function BorrowHistoryPage() {
   const [keyword, setKeyword] = useState('');
   const [appliedKeyword, setAppliedKeyword] = useState('');
   const [feedback, setFeedback] = useState(null);
-  const [showNotifications, setShowNotifications] = useState(
-    searchParams.get('panel') === 'notifications'
-  );
 
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -94,12 +81,6 @@ export default function BorrowHistoryPage() {
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState('');
 
-  useEffect(() => {
-    if (searchParams.get('panel') === 'notifications') {
-      setShowNotifications(true);
-    }
-  }, [searchParams]);
-
   const loadLoans = async (kw = appliedKeyword) => {
     setLoading(true);
     try {
@@ -114,7 +95,6 @@ export default function BorrowHistoryPage() {
         ]);
         setLoans(loansRes.data || []);
         setOverview(ovRes.data || null);
-        emitUnreadCount(ovRes.data?.soThongBaoChuaDoc || 0);
       }
     } catch (err) {
       setFeedback({
@@ -130,34 +110,6 @@ export default function BorrowHistoryPage() {
     loadLoans('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuditor]);
-
-  const handleMarkRead = async (notificationId) => {
-    try {
-      await muonTraApi.markNotificationRead(notificationId);
-      const ovRes = await muonTraApi.getMyOverview();
-      setOverview(ovRes.data || null);
-      emitUnreadCount(ovRes.data?.soThongBaoChuaDoc || 0);
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err.response?.data?.message || 'Không thể đánh dấu thông báo đã đọc.',
-      });
-    }
-  };
-
-  const handleMarkAllRead = async () => {
-    try {
-      await muonTraApi.markAllNotificationsRead();
-      const ovRes = await muonTraApi.getMyOverview();
-      setOverview(ovRes.data || null);
-      emitUnreadCount(0);
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err.response?.data?.message || 'Không thể đánh dấu tất cả thông báo đã đọc.',
-      });
-    }
-  };
 
   const openExtensionModal = (loan) => {
     setExtTarget(loan);
@@ -299,33 +251,22 @@ export default function BorrowHistoryPage() {
         </div>
 
         {isBorrower && (
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowNotifications((prev) => !prev)}
-              className="relative inline-flex items-center justify-center gap-1.5 rounded border border-[#D8DCE3] bg-white px-3 py-1.5 text-xs font-semibold text-[#1D2126] transition hover:bg-slate-50"
-            >
-              <Bell className="h-3.5 w-3.5 text-[#C8102E]" />
-              Thông báo
-              {overview?.soThongBaoChuaDoc > 0 && (
-                <span className="tabular-nums inline-flex min-w-[18px] items-center justify-center rounded-sm bg-[#C8102E] px-1 text-[10px] font-semibold leading-4 text-white">
-                  {overview.soThongBaoChuaDoc}
-                </span>
-              )}
-            </button>
-            <Link
-              to="/borrow/catalog"
-              className="inline-flex items-center justify-center gap-1.5 rounded bg-[#2E333A] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1E2228]"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Đăng ký mượn mới
-            </Link>
-          </div>
+          <Link
+            to="/borrow/catalog"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded bg-[#2E333A] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1E2228]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Đăng ký mượn mới
+          </Link>
         )}
       </div>
 
-      {/* Borrower Alerts & Notifications */}
-      {isBorrower && overview && (
+      {/* Borrower Alerts */}
+      {isBorrower &&
+        overview &&
+        (overview.soViPhamChuaThanhToan > 0 ||
+          overview.soPhieuQuaHan > 0 ||
+          overview.soPhieuSapDenHan24h > 0) && (
         <div className="space-y-3">
           {overview.soViPhamChuaThanhToan > 0 && (
             <div className="rounded border border-rose-200 bg-[#FFF1F2] p-4 text-xs text-rose-900">
@@ -376,85 +317,6 @@ export default function BorrowHistoryPage() {
                   </span>
                 )}
               </span>
-            </div>
-          )}
-
-          {showNotifications && (
-            <div className="overflow-hidden rounded border border-[#D8DCE3] bg-white">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8EBF0] bg-[#F9FAFB] px-5 py-2.5 text-xs">
-                <div className="flex items-center gap-2 font-semibold text-[#1D2126]">
-                  <Bell className="h-4 w-4 text-[#C8102E]" />
-                  <span>Thông báo và nhắc hạn trả</span>
-                  <span className="tabular-nums rounded-sm border border-[#FECDD3] bg-[#FFF1F2] px-2 py-0.5 text-[11px] font-medium text-[#C8102E]">
-                    {overview.soThongBaoChuaDoc} chưa đọc
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {overview.soThongBaoChuaDoc > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleMarkAllRead}
-                      className="inline-flex items-center gap-1 rounded border border-[#D8DCE3] bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      <CheckCheck className="h-3.5 w-3.5 text-emerald-600" />
-                      Đánh dấu tất cả đã đọc
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setShowNotifications(false)}
-                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                    aria-label="Đóng bảng thông báo"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-              <div className="max-h-72 divide-y divide-[#E8EBF0] overflow-y-auto">
-                {(overview.thongBaos || []).length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-400">
-                    Chưa có thông báo nào.
-                  </div>
-                ) : (
-                  (overview.thongBaos || []).map((tb) => (
-                    <div
-                      key={tb.id}
-                      className={`flex items-start justify-between gap-3 px-5 py-3 text-xs ${
-                        tb.daDoc ? 'bg-white' : 'bg-[#FFF1F2]/40'
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className={`rounded-sm px-2 py-0.5 text-[11px] font-medium ${
-                              NOTIFICATION_TYPE_STYLES[tb.loaiThongBao] ||
-                              'border border-slate-200 bg-slate-50 text-slate-700'
-                            }`}
-                          >
-                            {NOTIFICATION_TYPE_LABELS[tb.loaiThongBao] || tb.loaiThongBao}
-                          </span>
-                          <span className="font-semibold text-[#1D2126]">{tb.tieuDe}</span>
-                          {!tb.daDoc && <span className="h-2 w-2 rounded-full bg-[#C8102E]" />}
-                        </div>
-                        <p className="text-slate-600">{tb.noiDung}</p>
-                        <div className="tabular-nums text-[11px] text-slate-400">
-                          {formatDateTimeVN(tb.thoiGianGui)} — {tb.tenNguoiGui || 'Hệ thống'}
-                          {tb.maPhieu ? `, ${tb.maPhieu}` : ''}
-                        </div>
-                      </div>
-                      {!tb.daDoc && (
-                        <button
-                          type="button"
-                          onClick={() => handleMarkRead(tb.id)}
-                          className="shrink-0 rounded border border-[#D8DCE3] bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-[#FECDD3] hover:text-[#C8102E]"
-                        >
-                          Đã đọc
-                        </button>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
             </div>
           )}
         </div>

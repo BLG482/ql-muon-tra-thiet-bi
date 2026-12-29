@@ -7,6 +7,7 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -45,12 +46,20 @@ class AdminUserManagementTests {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private long maxNdId;
+
+    @BeforeEach
+    void captureBaseline() {
+        Long v = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM NGUOI_DUNG", Long.class);
+        maxNdId = v != null ? v : 0L;
+    }
+
     @AfterEach
     void cleanup() {
         jdbcTemplate.update("UPDATE TAI_KHOAN SET trang_thai = TRUE, vai_tro_id = 1, so_lan_sai_mat_khau = 0, thoi_gian_khoa_den = NULL, bat_buoc_doi_mat_khau = FALSE WHERE nguoi_dung_id = 1");
-        jdbcTemplate.update("UPDATE NGUOI_DUNG SET da_xoa = FALSE, ngay_xoa = NULL WHERE id <= 3");
-        jdbcTemplate.update("DELETE FROM TAI_KHOAN WHERE nguoi_dung_id > 3");
-        jdbcTemplate.update("DELETE FROM NGUOI_DUNG WHERE id > 3");
+        jdbcTemplate.update("UPDATE NGUOI_DUNG SET da_xoa = FALSE, ngay_xoa = NULL WHERE id <= ?", maxNdId);
+        jdbcTemplate.update("DELETE FROM TAI_KHOAN WHERE nguoi_dung_id > ?", maxNdId);
+        jdbcTemplate.update("DELETE FROM NGUOI_DUNG WHERE id > ?", maxNdId);
     }
 
     @Test

@@ -3,6 +3,7 @@ package vn.ptit.qlthietbi;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -39,16 +40,38 @@ class ViolationAndReminderTests {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private long maxThongBaoId;
+    private long maxGiaHanId;
+    private long maxViPhamId;
+    private long maxCtpmId;
+    private long maxLsttId;
+    private long maxPhieuId;
+
+    @BeforeEach
+    void captureBaseline() {
+        maxThongBaoId = maxId("THONG_BAO");
+        maxGiaHanId = maxId("YEU_CAU_GIA_HAN");
+        maxViPhamId = maxId("PHIEU_VI_PHAM");
+        maxCtpmId = maxId("CHI_TIET_PHIEU_MUON");
+        maxLsttId = maxId("LICH_SU_TRANG_THAI_PHIEU");
+        maxPhieuId = maxId("PHIEU_MUON");
+    }
+
     @AfterEach
     void cleanup() {
-        jdbcTemplate.update("DELETE FROM THONG_BAO");
-        jdbcTemplate.update("DELETE FROM YEU_CAU_GIA_HAN");
-        jdbcTemplate.update("DELETE FROM PHIEU_VI_PHAM");
-        jdbcTemplate.update("DELETE FROM CHI_TIET_PHIEU_MUON");
-        jdbcTemplate.update("DELETE FROM LICH_SU_TRANG_THAI_PHIEU");
-        jdbcTemplate.update("DELETE FROM PHIEU_MUON");
-        jdbcTemplate.update("UPDATE THIET_BI SET trang_thai = 'SanSang'");
+        jdbcTemplate.update("DELETE FROM THONG_BAO WHERE id > ?", maxThongBaoId);
+        jdbcTemplate.update("DELETE FROM YEU_CAU_GIA_HAN WHERE id > ?", maxGiaHanId);
+        jdbcTemplate.update("DELETE FROM PHIEU_VI_PHAM WHERE id > ?", maxViPhamId);
+        jdbcTemplate.update("DELETE FROM CHI_TIET_PHIEU_MUON WHERE id > ?", maxCtpmId);
+        jdbcTemplate.update("DELETE FROM LICH_SU_TRANG_THAI_PHIEU WHERE id > ?", maxLsttId);
+        jdbcTemplate.update("DELETE FROM PHIEU_MUON WHERE id > ?", maxPhieuId);
+        jdbcTemplate.update("UPDATE THIET_BI SET trang_thai = 'SanSang' WHERE id <= 6");
         jdbcTemplate.update("UPDATE CHINH_SACH_MUON SET don_gia_phat_tre = 20000.00 WHERE loai_nguoi_muon = 'SinhVien'");
+    }
+
+    private long maxId(String table) {
+        Long v = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM " + table, Long.class);
+        return v != null ? v : 0L;
     }
 
     @Test

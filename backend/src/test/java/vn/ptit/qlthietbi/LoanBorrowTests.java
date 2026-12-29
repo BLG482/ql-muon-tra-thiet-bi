@@ -3,6 +3,7 @@ package vn.ptit.qlthietbi;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -43,28 +44,54 @@ class LoanBorrowTests {
     @Autowired
     private LichSuTrangThaiPhieuRepository lichSuRepository;
 
+    private long maxThongBaoId;
+    private long maxGiaHanId;
+    private long maxViPhamId;
+    private long maxCtpmId;
+    private long maxLsttId;
+    private long maxPhieuId;
+
+    @BeforeEach
+    void captureBaseline() {
+        maxThongBaoId = maxId("THONG_BAO");
+        maxGiaHanId = maxId("YEU_CAU_GIA_HAN");
+        maxViPhamId = maxId("PHIEU_VI_PHAM");
+        maxCtpmId = maxId("CHI_TIET_PHIEU_MUON");
+        maxLsttId = maxId("LICH_SU_TRANG_THAI_PHIEU");
+        maxPhieuId = maxId("PHIEU_MUON");
+    }
+
     @AfterEach
     void cleanupTestLoans() {
-        jdbcTemplate.update("DELETE FROM THONG_BAO");
-        jdbcTemplate.update("DELETE FROM YEU_CAU_GIA_HAN");
-        jdbcTemplate.update("DELETE FROM PHIEU_VI_PHAM");
-        jdbcTemplate.update("DELETE FROM CHI_TIET_PHIEU_MUON");
-        jdbcTemplate.update("DELETE FROM LICH_SU_TRANG_THAI_PHIEU");
-        jdbcTemplate.update("DELETE FROM PHIEU_MUON");
+        jdbcTemplate.update("DELETE FROM THONG_BAO WHERE id > ?", maxThongBaoId);
+        jdbcTemplate.update("DELETE FROM YEU_CAU_GIA_HAN WHERE id > ?", maxGiaHanId);
+        jdbcTemplate.update("DELETE FROM PHIEU_VI_PHAM WHERE id > ?", maxViPhamId);
+        jdbcTemplate.update("DELETE FROM CHI_TIET_PHIEU_MUON WHERE id > ?", maxCtpmId);
+        jdbcTemplate.update("DELETE FROM LICH_SU_TRANG_THAI_PHIEU WHERE id > ?", maxLsttId);
+        jdbcTemplate.update("DELETE FROM PHIEU_MUON WHERE id > ?", maxPhieuId);
+    }
+
+    private long maxId(String table) {
+        Long v = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM " + table, Long.class);
+        return v != null ? v : 0L;
     }
 
     @Test
     void searchAvailableFiltersAndDetail() throws Exception {
         String token = login("sv001", "Password@123");
 
+        int expectedDm = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM DANH_MUC_THIET_BI", Integer.class);
+        int expectedPk = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PHONG_KHO", Integer.class);
+        int expectedMau = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MAU_THIET_BI", Integer.class);
+
         mockMvc.perform(get("/api/thiet-bi/filters").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.danhMucs.length()").value(3))
-                .andExpect(jsonPath("$.data.phongKhos.length()").value(2));
+                .andExpect(jsonPath("$.data.danhMucs.length()").value(expectedDm))
+                .andExpect(jsonPath("$.data.phongKhos.length()").value(expectedPk));
 
         mockMvc.perform(get("/api/thiet-bi/available").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(3))
+                .andExpect(jsonPath("$.data.length()").value(expectedMau))
                 .andExpect(jsonPath("$.data[0].soLuongKhaDung").value(2));
 
         mockMvc.perform(get("/api/thiet-bi/1").header("Authorization", "Bearer " + token))
@@ -185,12 +212,14 @@ class LoanBorrowTests {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.success").value(false));
 
-        // GET /api/phieu-muon/me vẫn trả đúng danh sách phiếu
+        // GET /api/phieu-muon/me vẫn trả đúng danh sách phiếu (gồm các phiếu seed cũ + phiếu vừa tạo)
+        int expectedMyLoans = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM PHIEU_MUON WHERE nguoi_muon_id = 3", Integer.class);
         MvcResult meRes = mockMvc.perform(get("/api/phieu-muon/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode arr = objectMapper.readTree(meRes.getResponse().getContentAsString()).path("data");
-        assertTrue(arr.isArray() && arr.size() == 1);
+        assertTrue(arr.isArray() && arr.size() == expectedMyLoans);
     }
 
     private String login(String username, String password) throws Exception {

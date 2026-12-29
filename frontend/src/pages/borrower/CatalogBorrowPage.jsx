@@ -28,6 +28,7 @@ import { ROLES, BORROWER_TYPE_LABELS } from '../../utils/constants';
 import { formatCurrencyVND } from '../../utils/formatters';
 import StatusBadge from '../../components/common/StatusBadge';
 import ModalShell from '../../components/common/ModalShell';
+import AiBorrowAssistant from '../../components/ai/AiBorrowAssistant';
 
 const WEEKDAYS = [
   { offset: 0, short: 'T2', label: 'Thứ 2' },
@@ -210,12 +211,63 @@ export default function CatalogBorrowPage() {
       if (pkVal) params.phongKhoId = pkVal;
 
       const res = await thietBiApi.searchAvailable(params);
-      setCatalog(res.data || []);
+      const list = res.data || [];
+      setCatalog(list);
+      return list;
     } catch (err) {
       setSearchError(err.response?.data?.message || 'Không tải được danh sách thiết bị.');
+      return null;
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleApplyAiSuggestion = async (aiResult) => {
+    const startVal = aiResult.tuNgayDeXuat ? aiResult.tuNgayDeXuat.slice(0, 16) : tuNgay;
+    const endVal = aiResult.denNgayDeXuat ? aiResult.denNgayDeXuat.slice(0, 16) : denNgay;
+
+    setScheduleMode('LONG_TERM');
+    setTuNgay(startVal);
+    setDenNgay(endVal);
+    setKeyword('');
+    setDanhMucId('');
+    setPhongKhoId('');
+    setSubmitFeedback(null);
+
+    const freshCatalog = await loadCatalog({
+      tuNgay: startVal,
+      denNgay: endVal,
+      keyword: '',
+      danhMucId: '',
+      phongKhoId: '',
+    });
+    const sourceList = freshCatalog || catalog;
+    const byId = new Map(sourceList.map((m) => [m.id, m]));
+
+    const limit = profile?.soTbToiDa || 99;
+    let used = 0;
+    const nextCart = {};
+    let addedCount = 0;
+
+    for (const s of aiResult.goiYThietBi || []) {
+      if (used >= limit) break;
+      const real = byId.get(s.mauTbId);
+      if (!real || real.soLuongKhaDung <= 0) continue;
+      const qty = Math.min(s.soLuongDeXuat || 1, real.soLuongKhaDung, limit - used);
+      if (qty <= 0) continue;
+      nextCart[real.id] = { item: real, qty };
+      used += qty;
+      addedCount += qty;
+    }
+
+    setCart(nextCart);
+    if (aiResult.mucDichDeXuat) {
+      setMucDich(aiResult.mucDichDeXuat);
+    }
+    if (addedCount > 0) {
+      return `Đã tự điền ${addedCount} thiết bị, khung giờ và mục đích sử dụng vào Phiếu đăng ký mượn.`;
+    }
+    return 'Các mẫu gợi ý hiện không còn trống trong khung giờ mới.';
   };
 
   useEffect(() => {
@@ -397,20 +449,20 @@ export default function CatalogBorrowPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-lg font-bold tracking-tight text-[#1D2126]">
-            Tra cứu và đăng ký mượn thiết bị
+            {isBorrower ? 'Tra cứu và đăng ký mượn thiết bị' : 'Tra cứu tồn kho khả dụng'}
           </h1>
           <p className="mt-0.5 text-xs text-[#5C6370]">
-            Chọn khung giờ theo buổi/tuần hoặc dài hạn để kiểm tra số lượng máy khả dụng.
+            {isBorrower
+              ? 'Chọn khung giờ theo buổi/tuần hoặc dài hạn để kiểm tra số lượng máy khả dụng.'
+              : 'Kiểm tra số lượng thiết bị khả dụng theo khung giờ phục vụ điều phối kho.'}
           </p>
         </div>
-        {isBorrower && (
-          <Link
-            to="/borrow/history"
-            className="whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-3 py-1.5 text-xs font-medium text-[#1D2126] transition hover:bg-neutral-50"
-          >
-            Xem lịch sử phiếu mượn
-          </Link>
-        )}
+        <Link
+          to={isBorrower ? '/borrow/history' : '/staff/loans'}
+          className="whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-3 py-1.5 text-xs font-medium text-[#1D2126] transition hover:bg-neutral-50"
+        >
+          {isBorrower ? 'Xem lịch sử phiếu mượn' : 'Mở Quản lý mượn, trả'}
+        </Link>
       </div>
 
       {/* Filter & MISA-Style Schedule Bar */}
@@ -625,8 +677,14 @@ export default function CatalogBorrowPage() {
         </div>
       )}
 
-      {/* 65% / 35% Split Layout */}
-      <div className="flex flex-col items-start gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_292px] xl:grid-cols-[minmax(0,66fr)_minmax(0,34fr)]">
+      {/* 65% / 35% Split Layout (or full-width lookup for Staff/Admin) */}
+      <div
+        className={
+          isBorrower
+            ? 'flex flex-col items-start gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_292px] xl:grid-cols-[minmax(0,66fr)_minmax(0,34fr)]'
+            : 'w-full'
+        }
+      >
         {/* Left — Compact Catalog List / Grid */}
         <div className="w-full min-w-0 space-y-2">
           <div className="flex items-center justify-between gap-2 text-xs">
@@ -676,7 +734,11 @@ export default function CatalogBorrowPage() {
                 <thead className="border-b border-[#D8DCE3] bg-[#F6F7F8] text-[#5C6370]">
                   <tr>
                     <th className="whitespace-nowrap px-3 py-2 font-semibold">Thiết bị</th>
-                    <th className="hidden whitespace-nowrap px-2.5 py-2 font-semibold xl:table-cell">
+                    <th
+                      className={`whitespace-nowrap px-2.5 py-2 font-semibold ${
+                        isBorrower ? 'hidden xl:table-cell' : ''
+                      }`}
+                    >
                       Danh mục / Kho
                     </th>
                     <th className="whitespace-nowrap px-2.5 py-2 text-center font-semibold">
@@ -721,7 +783,11 @@ export default function CatalogBorrowPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="hidden px-2.5 py-2 align-middle xl:table-cell">
+                        <td
+                          className={`px-2.5 py-2 align-middle ${
+                            isBorrower ? 'hidden xl:table-cell' : ''
+                          }`}
+                        >
                           <div className="font-medium text-[#1D2126]">{item.tenDanhMuc}</div>
                           <div className="text-[11px] text-[#5C6370]">
                             {item.phongKhos?.length ? item.phongKhos.join(', ') : '—'}
@@ -748,43 +814,46 @@ export default function CatalogBorrowPage() {
                               className="inline-flex items-center gap-1 rounded border border-[#D8DCE3] bg-white px-2 py-1 text-[11px] font-medium text-[#1D2126] hover:bg-neutral-50"
                             >
                               <Eye className="h-3.5 w-3.5 text-[#5C6370]" />
-                              <span className="hidden xl:inline">Chi tiết</span>
+                              <span className={isBorrower ? 'hidden xl:inline' : 'inline'}>
+                                Chi tiết
+                              </span>
                             </button>
 
-                            {selectedQty > 0 ? (
-                              <div className="inline-flex items-center rounded border border-[#FECDD3] bg-[#FFF1F2]">
+                            {isBorrower &&
+                              (selectedQty > 0 ? (
+                                <div className="inline-flex items-center rounded border border-[#FECDD3] bg-[#FFF1F2]">
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCartQty(item, -1)}
+                                    aria-label="Giảm số lượng"
+                                    className="px-1.5 py-1 text-[#C8102E] hover:bg-rose-100"
+                                  >
+                                    <Minus className="h-3 w-3" />
+                                  </button>
+                                  <span className="tabular-nums min-w-[20px] text-center text-[11px] font-semibold text-[#C8102E]">
+                                    {selectedQty}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCartQty(item, 1)}
+                                    disabled={selectedQty >= available}
+                                    aria-label="Tăng số lượng"
+                                    className="px-1.5 py-1 text-[#C8102E] hover:bg-rose-100 disabled:opacity-40"
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              ) : (
                                 <button
                                   type="button"
-                                  onClick={() => updateCartQty(item, -1)}
-                                  aria-label="Giảm số lượng"
-                                  className="px-1.5 py-1 text-[#C8102E] hover:bg-rose-100"
-                                >
-                                  <Minus className="h-3 w-3" />
-                                </button>
-                                <span className="tabular-nums min-w-[20px] text-center text-[11px] font-semibold text-[#C8102E]">
-                                  {selectedQty}
-                                </span>
-                                <button
-                                  type="button"
+                                  disabled={available <= 0}
                                   onClick={() => updateCartQty(item, 1)}
-                                  disabled={selectedQty >= available}
-                                  aria-label="Tăng số lượng"
-                                  className="px-1.5 py-1 text-[#C8102E] hover:bg-rose-100 disabled:opacity-40"
+                                  className="inline-flex items-center gap-1 rounded bg-[#C8102E] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#A30D25] disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500"
                                 >
                                   <Plus className="h-3 w-3" />
+                                  {available > 0 ? 'Chọn' : 'Hết'}
                                 </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={available <= 0 || !isBorrower}
-                                onClick={() => updateCartQty(item, 1)}
-                                className="inline-flex items-center gap-1 rounded bg-[#C8102E] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#A30D25] disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500"
-                              >
-                                <Plus className="h-3 w-3" />
-                                {available > 0 ? 'Chọn' : 'Hết'}
-                              </button>
-                            )}
+                              ))}
                           </div>
                         </td>
                       </tr>
@@ -794,7 +863,11 @@ export default function CatalogBorrowPage() {
               </table>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div
+              className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
+                isBorrower ? '' : 'lg:grid-cols-3'
+              }`}
+            >
               {catalog.map((item) => {
                 const selectedQty = cart[item.id]?.qty || 0;
                 const available = item.soLuongKhaDung;
@@ -845,46 +918,49 @@ export default function CatalogBorrowPage() {
                       <button
                         type="button"
                         onClick={() => openDetail(item.id)}
-                        className="inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-[#1D2126] transition hover:bg-neutral-50"
+                        className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-[#1D2126] transition hover:bg-neutral-50 ${
+                          isBorrower ? 'shrink-0' : 'flex-1'
+                        }`}
                       >
                         <Eye className="h-3.5 w-3.5 text-[#5C6370]" />
                         Chi tiết
                       </button>
 
-                      {selectedQty > 0 ? (
-                        <div className="flex flex-1 items-center justify-between rounded border border-[#FECDD3] bg-[#FFF1F2] px-2 py-0.5 text-xs">
+                      {isBorrower &&
+                        (selectedQty > 0 ? (
+                          <div className="flex flex-1 items-center justify-between rounded border border-[#FECDD3] bg-[#FFF1F2] px-2 py-0.5 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => updateCartQty(item, -1)}
+                              aria-label="Giảm số lượng"
+                              className="rounded-sm p-1 text-[#C8102E] hover:bg-rose-100"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="tabular-nums font-semibold text-[#C8102E]">
+                              {selectedQty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => updateCartQty(item, 1)}
+                              disabled={selectedQty >= available}
+                              aria-label="Tăng số lượng"
+                              className="rounded-sm p-1 text-[#C8102E] hover:bg-rose-100 disabled:opacity-40"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => updateCartQty(item, -1)}
-                            aria-label="Giảm số lượng"
-                            className="rounded-sm p-1 text-[#C8102E] hover:bg-rose-100"
-                          >
-                            <Minus className="h-3.5 w-3.5" />
-                          </button>
-                          <span className="tabular-nums font-semibold text-[#C8102E]">
-                            {selectedQty}
-                          </span>
-                          <button
-                            type="button"
+                            disabled={available <= 0}
                             onClick={() => updateCartQty(item, 1)}
-                            disabled={selectedQty >= available}
-                            aria-label="Tăng số lượng"
-                            className="rounded-sm p-1 text-[#C8102E] hover:bg-rose-100 disabled:opacity-40"
+                            className="inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded bg-[#C8102E] px-2.5 py-1.5 text-[11.5px] font-semibold text-white transition hover:bg-[#A30D25] disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500"
                           >
                             <Plus className="h-3.5 w-3.5" />
+                            {available > 0 ? 'Chọn' : 'Hết'}
                           </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={available <= 0 || !isBorrower}
-                          onClick={() => updateCartQty(item, 1)}
-                          className="inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded bg-[#C8102E] px-2.5 py-1.5 text-[11.5px] font-semibold text-white transition hover:bg-[#A30D25] disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          {available > 0 ? 'Chọn' : 'Hết'}
-                        </button>
-                      )}
+                        ))}
                     </div>
                   </article>
                 );
@@ -893,7 +969,8 @@ export default function CatalogBorrowPage() {
           )}
         </div>
 
-        {/* Right — Borrow Requisition Slip */}
+        {/* Right — Borrow Requisition Slip (only for Borrower) */}
+        {isBorrower && (
         <form
           onSubmit={handleSubmitLoan}
           className="w-full space-y-3 rounded border border-t-[3px] border-[#D8DCE3] border-t-[#C8102E] bg-white p-4 lg:sticky lg:top-16"
@@ -1040,6 +1117,7 @@ export default function CatalogBorrowPage() {
             </p>
           </div>
         </form>
+        )}
       </div>
 
       {/* Equipment Detail Modal */}
@@ -1139,6 +1217,14 @@ export default function CatalogBorrowPage() {
           </div>
         </ModalShell>
       )}
+
+      {/* Floating Bottom-Right AI Chat Widget */}
+      <AiBorrowAssistant
+        isBorrower={isBorrower}
+        tuNgay={tuNgay}
+        denNgay={denNgay}
+        onApplySuggestion={handleApplyAiSuggestion}
+      />
     </div>
   );
 }

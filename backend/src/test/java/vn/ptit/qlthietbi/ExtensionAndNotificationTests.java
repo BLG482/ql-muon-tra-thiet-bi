@@ -3,6 +3,7 @@ package vn.ptit.qlthietbi;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -39,15 +40,45 @@ class ExtensionAndNotificationTests {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private long maxThongBaoId;
+    private long maxGiaHanId;
+    private long maxViPhamId;
+    private long maxCtpmId;
+    private long maxLsttId;
+    private long maxPhieuId;
+    private java.util.List<Long> seededUnreadIds;
+
+    @BeforeEach
+    void captureBaseline() {
+        maxThongBaoId = maxId("THONG_BAO");
+        maxGiaHanId = maxId("YEU_CAU_GIA_HAN");
+        maxViPhamId = maxId("PHIEU_VI_PHAM");
+        maxCtpmId = maxId("CHI_TIET_PHIEU_MUON");
+        maxLsttId = maxId("LICH_SU_TRANG_THAI_PHIEU");
+        maxPhieuId = maxId("PHIEU_MUON");
+        seededUnreadIds = jdbcTemplate.queryForList(
+                "SELECT id FROM THONG_BAO WHERE nguoi_nhan_id = 3 AND da_doc = FALSE", Long.class);
+    }
+
     @AfterEach
     void cleanup() {
-        jdbcTemplate.update("DELETE FROM THONG_BAO");
-        jdbcTemplate.update("DELETE FROM YEU_CAU_GIA_HAN");
-        jdbcTemplate.update("DELETE FROM PHIEU_VI_PHAM");
-        jdbcTemplate.update("DELETE FROM CHI_TIET_PHIEU_MUON");
-        jdbcTemplate.update("DELETE FROM LICH_SU_TRANG_THAI_PHIEU");
-        jdbcTemplate.update("DELETE FROM PHIEU_MUON");
-        jdbcTemplate.update("UPDATE THIET_BI SET trang_thai = 'SanSang'");
+        jdbcTemplate.update("DELETE FROM THONG_BAO WHERE id > ?", maxThongBaoId);
+        jdbcTemplate.update("DELETE FROM YEU_CAU_GIA_HAN WHERE id > ?", maxGiaHanId);
+        jdbcTemplate.update("DELETE FROM PHIEU_VI_PHAM WHERE id > ?", maxViPhamId);
+        jdbcTemplate.update("DELETE FROM CHI_TIET_PHIEU_MUON WHERE id > ?", maxCtpmId);
+        jdbcTemplate.update("DELETE FROM LICH_SU_TRANG_THAI_PHIEU WHERE id > ?", maxLsttId);
+        jdbcTemplate.update("DELETE FROM PHIEU_MUON WHERE id > ?", maxPhieuId);
+        jdbcTemplate.update("UPDATE THIET_BI SET trang_thai = 'SanSang' WHERE id <= 6");
+        if (seededUnreadIds != null) {
+            for (Long nid : seededUnreadIds) {
+                jdbcTemplate.update("UPDATE THONG_BAO SET da_doc = FALSE WHERE id = ?", nid);
+            }
+        }
+    }
+
+    private long maxId(String table) {
+        Long v = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM " + table, Long.class);
+        return v != null ? v : 0L;
     }
 
     @Test
@@ -154,18 +185,28 @@ class ExtensionAndNotificationTests {
                                 dueA.plusDays(1).format(ISO))))
                 .andExpect(status().isBadRequest());
 
-        // Staff thấy yêu cầu trong danh sách & tab CHO_GIA_HAN
+        // Staff thấy yêu cầu trong danh sách & tab CHO_GIA_HAN (tính cả dữ liệu seed nếu có)
+        int expectedPendingExt = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM YEU_CAU_GIA_HAN WHERE trang_thai = 'ChoDuyet'", Integer.class);
+        int expectedPendingLoans = jdbcTemplate.queryForObject(
+                "SELECT COUNT(DISTINCT phieu_muon_id) FROM YEU_CAU_GIA_HAN WHERE trang_thai = 'ChoDuyet'", Integer.class);
         mockMvc.perform(get("/api/phieu-muon/gia-han")
                         .header("Authorization", "Bearer " + staffToken)
                         .param("trangThai", "ChoDuyet"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(1));
-        mockMvc.perform(get("/api/phieu-muon")
+                .andExpect(jsonPath("$.data.length()").value(expectedPendingExt));
+        MvcResult tabRes = mockMvc.perform(get("/api/phieu-muon")
                         .header("Authorization", "Bearer " + staffToken)
                         .param("tab", "CHO_GIA_HAN"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(1))
-                .andExpect(jsonPath("$.data[0].id").value(idA));
+                .andExpect(jsonPath("$.data.length()").value(expectedPendingLoans))
+                .andReturn();
+        JsonNode tabArr = objectMapper.readTree(tabRes.getResponse().getContentAsString()).path("data");
+        boolean foundLoanA = false;
+        for (JsonNode item : tabArr) {
+            if (item.path("id").asLong() == idA) foundLoanA = true;
+        }
+        assertTrue(foundLoanA);
 
         // 4. Staff từ chối thiếu/ngắn lý do -> 400; từ chối hợp lệ -> TuChoi + THONG_BAO
         mockMvc.perform(post("/api/phieu-muon/gia-han/" + yc1 + "/duyet")
@@ -291,13 +332,17 @@ class ExtensionAndNotificationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].sapDenHan24h").value(true));
 
-        // GET /me/tong-quan gọi 2 lần -> sinh đúng 1 NhacHan24h (idempotent) + 1 KetQuaDuyet
+        int baseUnread = seededUnreadIds.size();
+        int totalAfterApprove = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM THONG_BAO WHERE nguoi_nhan_id = 3", Integer.class);
+
+        // GET /me/tong-quan gọi 2 lần -> sinh đúng 1 NhacHan24h (idempotent) + 1 KetQuaDuyet đã tạo khi duyệt
         MvcResult ov1 = mockMvc.perform(get("/api/phieu-muon/me/tong-quan")
                         .header("Authorization", "Bearer " + borrowerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.soPhieuSapDenHan24h").value(1))
                 .andExpect(jsonPath("$.data.soViPhamChuaThanhToan").value(1))
-                .andExpect(jsonPath("$.data.soThongBaoChuaDoc").value(2))
+                .andExpect(jsonPath("$.data.soThongBaoChuaDoc").value(baseUnread + 2))
                 .andReturn();
         JsonNode ovData = objectMapper.readTree(ov1.getResponse().getContentAsString()).path("data");
         assertEquals(0, new BigDecimal("50000.00").compareTo(new BigDecimal(ovData.path("tongNoPhat").asText())));
@@ -305,9 +350,9 @@ class ExtensionAndNotificationTests {
         mockMvc.perform(get("/api/phieu-muon/me/tong-quan")
                         .header("Authorization", "Bearer " + borrowerToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.thongBaos.length()").value(2));
+                .andExpect(jsonPath("$.data.thongBaos.length()").value(totalAfterApprove + 1));
 
-        // Đánh dấu 1 thông báo đã đọc -> còn 1 chưa đọc; đánh dấu tất cả -> còn 0
+        // Đánh dấu 1 thông báo đã đọc -> giảm 1; đánh dấu tất cả -> còn 0
         long firstNotifId = ovData.path("thongBaos").get(0).path("id").asLong();
         mockMvc.perform(put("/api/thong-bao/" + firstNotifId + "/doc")
                         .header("Authorization", "Bearer " + borrowerToken))
@@ -317,7 +362,7 @@ class ExtensionAndNotificationTests {
         mockMvc.perform(get("/api/phieu-muon/me/tong-quan")
                         .header("Authorization", "Bearer " + borrowerToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.soThongBaoChuaDoc").value(1));
+                .andExpect(jsonPath("$.data.soThongBaoChuaDoc").value(baseUnread + 1));
 
         mockMvc.perform(put("/api/thong-bao/doc-tat-ca")
                         .header("Authorization", "Bearer " + borrowerToken))

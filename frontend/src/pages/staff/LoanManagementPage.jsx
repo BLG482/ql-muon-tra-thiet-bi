@@ -48,6 +48,16 @@ const STATUS_OPTIONS = [
   { key: 'DA_HUY_TU_CHOI', label: 'Đã hủy / Từ chối' },
 ];
 
+const QUICK_STATUS_CHIPS = [
+  { key: 'ALL', label: 'Tất cả' },
+  { key: 'CHO_DUYET', label: 'Chờ duyệt', tone: 'amber' },
+  { key: 'DA_DUYET', label: 'Đã duyệt' },
+  { key: 'DANG_MUON', label: 'Đang mượn' },
+  { key: 'QUA_HAN', label: 'Quá hạn', tone: 'red' },
+  { key: 'DA_HOAN_THANH', label: 'Đã hoàn thành' },
+  { key: 'DA_HUY_TU_CHOI', label: 'Hủy / Từ chối' },
+];
+
 const RETURN_CONDITIONS = [
   { value: 'Tot', label: 'Tốt (về Sẵn sàng)' },
   { value: 'HuHongNhe', label: 'Hư hỏng nhẹ (Chờ bảo trì)' },
@@ -1008,6 +1018,46 @@ export default function LoanManagementPage() {
           );
         })}
       </div>
+
+      {/* 1-Click Quick Status Counter Bar */}
+      {viewTab !== 'EXTENSIONS' && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          {QUICK_STATUS_CHIPS.map((chip) => {
+            const count =
+              chip.key === 'ALL'
+                ? allLoans.length
+                : allLoans.filter((pm) => matchesTab(pm, chip.key)).length;
+            const active = statusFilter === chip.key;
+            const badgeStyle =
+              chip.tone === 'red' && count > 0
+                ? 'bg-[#FEE2E2] text-[#DC2626]'
+                : chip.tone === 'amber' && count > 0
+                ? 'bg-[#FEF3C7] text-[#B45309]'
+                : active
+                ? 'bg-[#C8102E] text-white'
+                : 'bg-[#F3F4F6] text-[#4B5563]';
+            return (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={() => setStatusFilter(chip.key)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+                  active
+                    ? 'border-[#C8102E] bg-[#FFF1F2] font-semibold text-[#C8102E]'
+                    : 'border-[#E5E7EB] bg-white font-medium text-[#374151] hover:bg-[#F9FAFB]'
+                }`}
+              >
+                <span className="whitespace-nowrap">{chip.label}</span>
+                <span
+                  className={`tabular-nums rounded-full px-1.5 py-0.25 text-[10.5px] font-semibold ${badgeStyle}`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Single-Row Inline Filter & Action Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">

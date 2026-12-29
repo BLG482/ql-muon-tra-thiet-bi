@@ -48,12 +48,14 @@ const NAV_TREE = [
       {
         to: '/borrow/catalog',
         label: 'Tra cứu & đăng ký mượn',
+        staffLabel: 'Tra cứu tồn kho khả dụng',
         icon: Search,
         roles: [ROLES.BORROWER, ROLES.STAFF, ROLES.ADMIN],
       },
       {
         to: '/borrow/history',
         label: 'Lịch sử mượn trả',
+        staffLabel: 'Nhật ký lịch sử mượn trả',
         icon: History,
         roles: [ROLES.BORROWER, ROLES.STAFF, ROLES.ADMIN],
       },
@@ -116,7 +118,7 @@ const NAV_TREE = [
   {
     type: 'link',
     key: 'users',
-    to: '/admin/system?tab=USERS',
+    to: '/admin/accounts',
     label: 'Quản lý tài khoản',
     icon: Users,
     roles: [ROLES.ADMIN],
@@ -294,6 +296,10 @@ function SidebarContent({
                     {entry.children.map((child) => {
                       const ChildIcon = child.icon;
                       const childActive = isItemActive(child.to, location);
+                      const childLabel =
+                        user?.vaiTro !== ROLES.BORROWER && child.staffLabel
+                          ? child.staffLabel
+                          : child.label;
                       return (
                         <Link
                           key={child.to}
@@ -310,7 +316,7 @@ function SidebarContent({
                               childActive ? 'text-[#C8102E]' : 'text-[#9CA3AF]'
                             }`}
                           />
-                          <span className="truncate">{child.label}</span>
+                          <span className="truncate">{childLabel}</span>
                         </Link>
                       );
                     })}

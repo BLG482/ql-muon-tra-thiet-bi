@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, ChevronDown, Home, LogOut, Menu, UserCircle } from 'lucide-react';
-import { muonTraApi } from '../../api/muonTraApi';
+import { ChevronDown, Clock, Home, LogOut, Menu, UserCircle } from 'lucide-react';
+import { authApi } from '../../api/authApi';
 import { useAuth } from '../../context/AuthContext';
+import NotificationPopover from './NotificationPopover';
 import {
   DEFAULT_HOME_BY_ROLE,
   ROLE_BADGE_STYLES,
@@ -21,40 +22,40 @@ export default function Navbar({ onToggleSidebar, onOpenMobileMenu }) {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [gioMoCuaKho, setGioMoCuaKho] = useState('07:30-17:00');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
   const dropdownRef = useRef(null);
 
   const isBorrower = user?.vaiTro === ROLES.BORROWER;
   const homePath = DEFAULT_HOME_BY_ROLE[user?.vaiTro] || '/profile';
-  const bellTarget = isBorrower ? '/borrow/history?panel=notifications' : '/staff/loans';
 
   useEffect(() => {
-    if (!isBorrower) {
-      setUnreadCount(0);
-      return;
-    }
+    if (!user) return;
     let active = true;
-    muonTraApi
-      .getMyOverview()
-      .then((res) => {
-        if (active) setUnreadCount(res.data?.soThongBaoChuaDoc || 0);
-      })
-      .catch(() => {
-        // Bỏ qua lỗi mạng tạm thời trên header
-      });
-    const handler = (e) => {
-      if (typeof e.detail === 'number') setUnreadCount(e.detail);
+    const fetchConfig = () => {
+      authApi
+        .getPublicConfig()
+        .then((res) => {
+          if (active && res.data?.gioMoCuaKho) {
+            setGioMoCuaKho(res.data.gioMoCuaKho);
+          }
+        })
+        .catch(() => {
+          // Giữ giá trị mặc định nếu không tải được tham số công khai
+        });
     };
-    window.addEventListener('ptit:unread-updated', handler);
+    fetchConfig();
+    window.addEventListener('ptit:config-updated', fetchConfig);
     return () => {
       active = false;
-      window.removeEventListener('ptit:unread-updated', handler);
+      window.removeEventListener('ptit:config-updated', fetchConfig);
     };
-  }, [isBorrower, location.pathname]);
+  }, [user]);
 
   useEffect(() => {
     setMenuOpen(false);
+    setBellOpen(false);
   }, [location.pathname, location.search]);
 
   useEffect(() => {
@@ -114,17 +115,19 @@ export default function Navbar({ onToggleSidebar, onOpenMobileMenu }) {
         </Link>
       </div>
 
-      {/* Right cluster: Term pills + Utilities + Account Dropdown */}
+      {/* Right cluster: Live warehouse hours + Utilities + Account Dropdown */}
       <div className="flex shrink-0 items-center gap-2 text-xs whitespace-nowrap sm:gap-2.5">
-        <span className="hidden items-center rounded border border-[#D8DCE3] bg-white px-2.5 py-1 text-xs text-[#374151] xl:inline-flex">
-          Năm học 2025-2026
-        </span>
-        <span className="hidden items-center rounded border border-[#D8DCE3] bg-white px-2.5 py-1 text-xs text-[#374151] xl:inline-flex">
-          Học kỳ II
-        </span>
-
         {user && (
           <>
+            <span
+              title="Đọc trực tiếp từ tham số hệ thống GIO_MO_CUA_KHO"
+              className="hidden items-center gap-1.5 rounded border border-[#D8DCE3] bg-white px-2.5 py-1 text-xs text-[#374151] lg:inline-flex"
+            >
+              <Clock className="h-3.5 w-3.5 text-[#C8102E]" />
+              <span>Giờ mở kho:</span>
+              <strong className="tabular-nums font-semibold text-[#111827]">{gioMoCuaKho}</strong>
+            </span>
+
             <span
               className={`hidden rounded-full px-2.5 py-0.5 text-[11px] font-medium md:inline-flex ${
                 ROLE_BADGE_STYLES[user.vaiTro] || 'bg-[#F3F4F6] text-[#374151]'
@@ -142,24 +145,23 @@ export default function Navbar({ onToggleSidebar, onOpenMobileMenu }) {
               <Home className="h-[17px] w-[17px]" />
             </Link>
 
-            <Link
-              to={bellTarget}
-              title={isBorrower ? 'Thông báo và nhắc hạn trả' : 'Danh sách phiếu mượn cần xử lý'}
-              aria-label="Thông báo"
-              className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-[#4B5563] transition hover:bg-[#FFF1F2] hover:text-[#C8102E]"
-            >
-              <Bell className="h-[17px] w-[17px]" />
-              {unreadCount > 0 && (
-                <span className="tabular-nums absolute top-0.5 right-0.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-[#C8102E] px-1 text-[10px] font-semibold leading-4 text-white">
-                  {unreadCount > 99 ? '99+' : unreadCount}
-                </span>
-              )}
-            </Link>
+            <NotificationPopover
+              open={bellOpen}
+              onToggle={() => {
+                setMenuOpen(false);
+                setBellOpen((prev) => !prev);
+              }}
+              onClose={() => setBellOpen(false)}
+              isBorrower={isBorrower}
+            />
 
             <div className="relative" ref={dropdownRef}>
               <button
                 type="button"
-                onClick={() => setMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  setBellOpen(false);
+                  setMenuOpen((prev) => !prev);
+                }}
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
                 className="inline-flex items-center gap-1.5 rounded-full py-0.5 pr-1 pl-0.5 transition hover:bg-[#F3F4F6]"

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -39,21 +40,50 @@ class AdminDashboardReportTests {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private long maxThongBaoId;
+    private long maxGiaHanId;
+    private long maxViPhamId;
+    private long maxCtpmId;
+    private long maxLsttId;
+    private long maxPhieuId;
+
+    @BeforeEach
+    void captureBaseline() {
+        maxThongBaoId = maxId("THONG_BAO");
+        maxGiaHanId = maxId("YEU_CAU_GIA_HAN");
+        maxViPhamId = maxId("PHIEU_VI_PHAM");
+        maxCtpmId = maxId("CHI_TIET_PHIEU_MUON");
+        maxLsttId = maxId("LICH_SU_TRANG_THAI_PHIEU");
+        maxPhieuId = maxId("PHIEU_MUON");
+    }
+
     @AfterEach
     void cleanup() {
-        jdbcTemplate.update("DELETE FROM THONG_BAO");
-        jdbcTemplate.update("DELETE FROM YEU_CAU_GIA_HAN");
-        jdbcTemplate.update("DELETE FROM PHIEU_VI_PHAM");
-        jdbcTemplate.update("DELETE FROM CHI_TIET_PHIEU_MUON");
-        jdbcTemplate.update("DELETE FROM LICH_SU_TRANG_THAI_PHIEU");
-        jdbcTemplate.update("DELETE FROM PHIEU_MUON");
+        jdbcTemplate.update("DELETE FROM THONG_BAO WHERE id > ?", maxThongBaoId);
+        jdbcTemplate.update("DELETE FROM YEU_CAU_GIA_HAN WHERE id > ?", maxGiaHanId);
+        jdbcTemplate.update("DELETE FROM PHIEU_VI_PHAM WHERE id > ?", maxViPhamId);
+        jdbcTemplate.update("DELETE FROM CHI_TIET_PHIEU_MUON WHERE id > ?", maxCtpmId);
+        jdbcTemplate.update("DELETE FROM LICH_SU_TRANG_THAI_PHIEU WHERE id > ?", maxLsttId);
+        jdbcTemplate.update("DELETE FROM PHIEU_MUON WHERE id > ?", maxPhieuId);
         jdbcTemplate.update("UPDATE THIET_BI SET trang_thai = 'SanSang' WHERE id <= 6");
+    }
+
+    private long maxId(String table) {
+        Long v = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM " + table, Long.class);
+        return v != null ? v : 0L;
     }
 
     @Test
     void rbacBlocksStaffAndBorrowerOnDashboardAndExport() throws Exception {
+        String adminToken = login("admin", "Password@123");
         String staffToken = login("staff01", "Password@123");
         String borrowerToken = login("sv001", "Password@123");
+
+        for (String tok : new String[]{adminToken, staffToken, borrowerToken}) {
+            mockMvc.perform(get("/api/cau-hinh/cong-khai").header("Authorization", "Bearer " + tok))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.gioMoCuaKho").isNotEmpty());
+        }
 
         for (String tok : new String[]{staffToken, borrowerToken}) {
             mockMvc.perform(get("/api/admin/dashboard/kpi").header("Authorization", "Bearer " + tok))
@@ -68,6 +98,19 @@ class AdminDashboardReportTests {
     @Test
     void kpiStatsMatchDatabaseAndHandleInvalidDateRange() throws Exception {
         String adminToken = login("admin", "Password@123");
+
+        // Read baseline KPI before inserting synthetic test records
+        MvcResult beforeRes = mockMvc.perform(get("/api/admin/dashboard/kpi")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode before = objectMapper.readTree(beforeRes.getResponse().getContentAsString()).path("data");
+        int baseTong = before.path("tongThietBi").asInt();
+        int baseDangMuon = before.path("thietBiDangMuon").asInt();
+        int baseSanSang = before.path("thietBiSanSang").asInt();
+        int baseQuaHan = before.path("phieuQuaHan").asInt();
+        int baseViPham = before.path("viPhamChuaThanhToan").asInt();
+        double baseTienPhat = before.path("tongTienPhatChuaThu").asDouble();
 
         // Invalid date range returns 400
         mockMvc.perform(get("/api/admin/dashboard/kpi?tuNgay=2026-12-30&denNgay=2026-12-01")
@@ -96,18 +139,18 @@ class AdminDashboardReportTests {
         MvcResult res = mockMvc.perform(get("/api/admin/dashboard/kpi")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.tongThietBi").value(6))
-                .andExpect(jsonPath("$.data.thietBiDangMuon").value(1))
-                .andExpect(jsonPath("$.data.thietBiSanSang").value(5))
-                .andExpect(jsonPath("$.data.phieuQuaHan").value(1))
-                .andExpect(jsonPath("$.data.viPhamChuaThanhToan").value(1))
-                .andExpect(jsonPath("$.data.tongTienPhatChuaThu").value(40000.0))
+                .andExpect(jsonPath("$.data.tongThietBi").value(baseTong))
+                .andExpect(jsonPath("$.data.thietBiDangMuon").value(baseDangMuon + 1))
+                .andExpect(jsonPath("$.data.thietBiSanSang").value(baseSanSang - 1))
+                .andExpect(jsonPath("$.data.phieuQuaHan").value(baseQuaHan + 1))
+                .andExpect(jsonPath("$.data.viPhamChuaThanhToan").value(baseViPham + 1))
+                .andExpect(jsonPath("$.data.tongTienPhatChuaThu").value(baseTienPhat + 40000.0))
                 .andReturn();
 
         JsonNode data = objectMapper.readTree(res.getResponse().getContentAsString()).path("data");
         assertEquals(6, data.path("luotMuonTheoThang").size());
         assertEquals(6, data.path("tinhTrangThietBi").size());
-        assertEquals(3, data.path("tonKhoTheoDanhMuc").size());
+        assertTrue(data.path("tonKhoTheoDanhMuc").size() >= 3);
         assertTrue(data.path("topMauMuonNhieu").size() >= 1);
         assertTrue(data.path("canhBaoGanDay").size() >= 2);
     }

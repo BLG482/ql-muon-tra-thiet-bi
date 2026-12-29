@@ -11,6 +11,7 @@ import LoanManagementPage from './pages/staff/LoanManagementPage';
 import MaintenanceInventoryPage from './pages/staff/MaintenanceInventoryPage';
 import InventoryDashboardPage from './pages/admin/InventoryDashboardPage';
 import SystemAdminPage from './pages/admin/SystemAdminPage';
+import AccountManagementPage from './pages/admin/AccountManagementPage';
 
 function HomeRedirect() {
   const { user, isAuthenticated } = useAuth();
@@ -39,6 +40,7 @@ export default function App() {
           <Route element={<ProtectedRoute allowedRoles={[ROLES.ADMIN]} />}>
             <Route path="/admin/dashboard" element={<InventoryDashboardPage />} />
             <Route path="/admin/system" element={<SystemAdminPage />} />
+            <Route path="/admin/accounts" element={<AccountManagementPage />} />
           </Route>
         </Route>
       </Route>

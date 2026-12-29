@@ -3,6 +3,7 @@ package vn.ptit.qlthietbi;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -39,13 +40,31 @@ class WarehouseInventoryMaintenanceTests {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private long maxBaoTriId;
+    private long maxCtkkId;
+    private long maxKkId;
+    private long maxTbId;
+
+    @BeforeEach
+    void captureBaseline() {
+        maxBaoTriId = maxId("PHIEU_BAO_TRI");
+        maxCtkkId = maxId("CHI_TIET_KIEM_KE");
+        maxKkId = maxId("PHIEN_KIEM_KE");
+        maxTbId = maxId("THIET_BI");
+    }
+
     @AfterEach
     void cleanup() {
-        jdbcTemplate.update("DELETE FROM PHIEU_BAO_TRI");
-        jdbcTemplate.update("DELETE FROM CHI_TIET_KIEM_KE");
-        jdbcTemplate.update("DELETE FROM PHIEN_KIEM_KE");
-        jdbcTemplate.update("DELETE FROM THIET_BI WHERE id > 6");
-        jdbcTemplate.update("UPDATE THIET_BI SET trang_thai = 'SanSang', da_xoa = FALSE, ngay_xoa = NULL WHERE id <= 6");
+        jdbcTemplate.update("DELETE FROM PHIEU_BAO_TRI WHERE id > ?", maxBaoTriId);
+        jdbcTemplate.update("DELETE FROM CHI_TIET_KIEM_KE WHERE id > ?", maxCtkkId);
+        jdbcTemplate.update("DELETE FROM PHIEN_KIEM_KE WHERE id > ?", maxKkId);
+        jdbcTemplate.update("DELETE FROM THIET_BI WHERE id > ?", maxTbId);
+        jdbcTemplate.update("UPDATE THIET_BI SET trang_thai = 'SanSang', da_xoa = FALSE, ngay_xoa = NULL WHERE id IN (1, 2)");
+    }
+
+    private long maxId(String table) {
+        Long v = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM " + table, Long.class);
+        return v != null ? v : 0L;
     }
 
     @Test
@@ -160,15 +179,18 @@ class WarehouseInventoryMaintenanceTests {
         String staffToken = login("staff01", "Password@123");
         String adminToken = login("admin", "Password@123");
 
-        // Mở phiên kiểm kê kho 1 (KHO_A1 có 4 máy: MC-001, MC-002, LT-001, LT-002)
+        // Mở phiên kiểm kê kho 1 (KHO_A1) dựa trên số máy thực tế trong CSDL
+        int bookCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM THIET_BI WHERE phong_kho_id = 1 AND da_xoa = FALSE AND trang_thai NOT IN ('DaThanhLy', 'DaMat')",
+                Integer.class);
         MvcResult openRes = mockMvc.perform(post("/api/kho/kiem-ke")
                         .header("Authorization", "Bearer " + staffToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"phongKhoId\":1,\"ghiChu\":\"Kiểm kê T06\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.soLuongSoSach").value(4))
+                .andExpect(jsonPath("$.data.soLuongSoSach").value(bookCount))
                 .andExpect(jsonPath("$.data.soLuongThucTe").value(0))
-                .andExpect(jsonPath("$.data.chenhLech").value(-4))
+                .andExpect(jsonPath("$.data.chenhLech").value(-bookCount))
                 .andReturn();
         long kkId = objectMapper.readTree(openRes.getResponse().getContentAsString()).path("data").path("id").asLong();
 
@@ -186,7 +208,7 @@ class WarehouseInventoryMaintenanceTests {
                         .content("{\"maQrOrSerial\":\"QR-TB-MC-001\",\"ketQuaDoiChieu\":\"Khop\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.soLuongThucTe").value(1))
-                .andExpect(jsonPath("$.data.chenhLech").value(-3));
+                .andExpect(jsonPath("$.data.chenhLech").value(-(bookCount - 1)));
 
         mockMvc.perform(post("/api/kho/kiem-ke/" + kkId + "/quet")
                         .header("Authorization", "Bearer " + staffToken)
@@ -194,16 +216,16 @@ class WarehouseInventoryMaintenanceTests {
                         .content("{\"maQrOrSerial\":\"QR-TB-MC-002\",\"ketQuaDoiChieu\":\"HongPhatHien\",\"ghiChu\":\"Mờ bóng đèn\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.soLuongThucTe").value(2))
-                .andExpect(jsonPath("$.data.chenhLech").value(-2));
+                .andExpect(jsonPath("$.data.chenhLech").value(-(bookCount - 2)));
 
         mockMvc.perform(post("/api/kho/kiem-ke/" + kkId + "/quet")
                         .header("Authorization", "Bearer " + staffToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"maQrOrSerial\":\"QR-TB-KIT-001\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.soLuongSoSach").value(5))
+                .andExpect(jsonPath("$.data.soLuongSoSach").value(bookCount + 1))
                 .andExpect(jsonPath("$.data.soLuongThucTe").value(3))
-                .andExpect(jsonPath("$.data.chenhLech").value(-2));
+                .andExpect(jsonPath("$.data.chenhLech").value(-(bookCount - 2)));
 
         // Admin chốt phiên -> DaChot + MC-002 chuyển HongChoBaoTri
         mockMvc.perform(post("/api/kho/kiem-ke/" + kkId + "/chot")

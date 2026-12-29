@@ -3,16 +3,21 @@ import {
   AlertCircle,
   AlertTriangle,
   Boxes,
+  Check,
   Clock,
+  Copy,
   Download,
   FileSpreadsheet,
   FileText,
   Loader2,
   PackageCheck,
   RefreshCw,
+  Sparkles,
   Wallet,
+  X,
 } from 'lucide-react';
 import { quanTriApi } from '../../api/quanTriApi';
+import { aiApi } from '../../api/aiApi';
 import { formatCurrencyVND, formatDateTimeVN } from '../../utils/formatters';
 
 const STATUS_CHART_COLORS = {
@@ -31,6 +36,10 @@ export default function InventoryDashboardPage() {
   const [tuNgay, setTuNgay] = useState('');
   const [denNgay, setDenNgay] = useState('');
   const [exporting, setExporting] = useState(''); // '' | 'excel' | 'pdf'
+  const [aiInsight, setAiInsight] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [copiedInsight, setCopiedInsight] = useState(false);
 
   const loadKpi = async (start = tuNgay, end = denNgay) => {
     if (start && end && end < start) {
@@ -59,13 +68,62 @@ export default function InventoryDashboardPage() {
 
   const handleFilterSubmit = (e) => {
     e.preventDefault();
+    setAiInsight(null);
+    setAiError('');
     loadKpi(tuNgay, denNgay);
   };
 
   const handleReset = () => {
     setTuNgay('');
     setDenNgay('');
+    setAiInsight(null);
+    setAiError('');
     loadKpi('', '');
+  };
+
+  const handleAnalyzeKpi = async () => {
+    if (tuNgay && denNgay && denNgay < tuNgay) {
+      setAiError('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.');
+      return;
+    }
+    setAiError('');
+    setAiLoading(true);
+    setCopiedInsight(false);
+    try {
+      const params = {};
+      if (tuNgay) params.tuNgay = tuNgay;
+      if (denNgay) params.denNgay = denNgay;
+      const res = await aiApi.analyzeKpi(params);
+      setAiInsight(res.data || null);
+    } catch (err) {
+      setAiError(err.response?.data?.message || 'Không thể chạy phân tích AI cho KPI hiện tại.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleCopyInsight = async () => {
+    if (!aiInsight) return;
+    const text = [
+      `TÓM TẮT ĐIỀU HÀNH (${aiInsight.nguonPhanTich})`,
+      aiInsight.tomTatDieuHanh,
+      '',
+      'ĐIỂM NỔI BẬT:',
+      ...(aiInsight.diemNoiBat || []).map((x) => `- ${x}`),
+      '',
+      'CẢNH BÁO RỦI RO:',
+      ...(aiInsight.canhBaoRuiRo || []).map((x) => `- ${x}`),
+      '',
+      'ĐỀ XUẤT HÀNH ĐỘNG:',
+      ...(aiInsight.deXuatHanhDong || []).map((x) => `- ${x}`),
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedInsight(true);
+      setTimeout(() => setCopiedInsight(false), 2000);
+    } catch {
+      // Bỏ qua lỗi quyền clipboard
+    }
   };
 
   const handleExport = async (format) => {
@@ -108,6 +166,19 @@ export default function InventoryDashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            disabled={aiLoading}
+            onClick={handleAnalyzeKpi}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-[#FECDD3] bg-[#FFF1F2] px-3 py-1.5 text-xs font-semibold text-[#C8102E] transition hover:bg-[#FFE4E6] disabled:opacity-50"
+          >
+            {aiLoading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+            Phân tích AI
+          </button>
           <button
             type="button"
             disabled={exporting !== ''}
@@ -233,6 +304,123 @@ export default function InventoryDashboardPage() {
               highlightSub1={kpi.viPhamChuaThanhToan > 0}
             />
           </div>
+
+          {/* AI Executive Insights Panel */}
+          {(aiLoading || aiError || aiInsight) && (
+            <section className="overflow-hidden rounded border border-t-[3px] border-[#D8DCE3] border-t-[#C8102E] bg-white">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8EBF0] bg-[#F9FAFB] px-4 py-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-[#C8102E]" />
+                  <h2 className="text-xs font-bold text-[#111827]">
+                    Phân tích &amp; Đề xuất điều hành (AI)
+                  </h2>
+                  {aiInsight?.nguonPhanTich && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                        aiInsight.dungGemini
+                          ? 'bg-[#DCFCE7] text-[#15803D]'
+                          : 'border border-[#D8DCE3] bg-white text-[#4B5563]'
+                      }`}
+                    >
+                      {aiInsight.nguonPhanTich}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {aiInsight && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleCopyInsight}
+                        className="inline-flex items-center gap-1 rounded border border-[#D8DCE3] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:bg-[#F3F4F6]"
+                      >
+                        {copiedInsight ? (
+                          <Check className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedInsight ? 'Đã sao chép' : 'Sao chép'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={aiLoading}
+                        onClick={handleAnalyzeKpi}
+                        className="inline-flex items-center gap-1 rounded border border-[#D8DCE3] bg-white px-2.5 py-1 text-[11px] font-medium text-[#374151] hover:bg-[#F3F4F6] disabled:opacity-50"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        Phân tích lại
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAiInsight(null);
+                      setAiError('');
+                    }}
+                    aria-label="Đóng nhận xét AI"
+                    className="rounded p-1 text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 text-xs">
+                {aiLoading ? (
+                  <div className="flex items-center gap-2 py-2 text-[#6B7280]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#C8102E]" />
+                    Đang đọc số liệu KPI thực tế và tổng hợp nhận xét điều hành...
+                  </div>
+                ) : aiError ? (
+                  <div className="flex items-center gap-2 rounded border border-rose-200 bg-[#FFF1F2] px-3 py-2 text-rose-900">
+                    <AlertCircle className="h-4 w-4 shrink-0 text-[#C8102E]" />
+                    <span>{aiError}</span>
+                  </div>
+                ) : (
+                  aiInsight && (
+                    <div className="space-y-3.5">
+                      <p className="rounded border border-[#E5E7EB] bg-[#F9FAFB] px-3.5 py-2.5 leading-relaxed text-[#111827]">
+                        {aiInsight.tomTatDieuHanh}
+                      </p>
+                      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                        <div className="rounded border border-emerald-200 bg-emerald-50/60 p-3">
+                          <h3 className="mb-1.5 text-[11.5px] font-bold text-emerald-800">
+                            Điểm nổi bật
+                          </h3>
+                          <ul className="list-disc space-y-1 pl-4 leading-relaxed text-emerald-950">
+                            {(aiInsight.diemNoiBat || []).map((line) => (
+                              <li key={line}>{line}</li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div className="rounded border border-rose-200 bg-[#FFF1F2]/70 p-3">
+                          <h3 className="mb-1.5 text-[11.5px] font-bold text-[#C8102E]">
+                            Cảnh báo rủi ro
+                          </h3>
+                          <ul className="list-disc space-y-1 pl-4 leading-relaxed text-rose-950">
+                            {(aiInsight.canhBaoRuiRo || []).map((line) => (
+                              <li key={line}>{line}</li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div className="rounded border border-[#D8DCE3] bg-[#F8FAFC] p-3">
+                          <h3 className="mb-1.5 text-[11.5px] font-bold text-[#1D2126]">
+                            Đề xuất hành động
+                          </h3>
+                          <ul className="list-disc space-y-1 pl-4 leading-relaxed text-[#374151]">
+                            {(aiInsight.deXuatHanhDong || []).map((line) => (
+                              <li key={line}>{line}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
+            </section>
+          )}
 
           {/* 2 Pure-SVG Charts */}
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">

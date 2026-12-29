@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   Building2,
@@ -15,24 +15,22 @@ import {
   Settings,
   Trash2,
   Upload,
-  Users,
 } from 'lucide-react';
 import { quanTriApi } from '../../api/quanTriApi';
 import { BORROWER_TYPE_LABELS } from '../../utils/constants';
 import { formatCurrencyVND, formatDateTimeVN } from '../../utils/formatters';
 import ModalShell from '../../components/common/ModalShell';
-import AccountManagementTab from './AccountManagementTab';
 
 const TABS = [
   { key: 'CATEGORIES_ROOMS', label: 'Danh mục & Phòng kho', icon: FolderTree },
   { key: 'MODELS', label: 'Mẫu thiết bị & Hình ảnh', icon: Package },
   { key: 'POLICIES_CONFIG', label: 'Chính sách & Cấu hình', icon: Settings },
-  { key: 'USERS', label: 'Tài khoản & RBAC', icon: Users },
 ];
 
 const VALID_TABS = new Set(TABS.map((t) => t.key));
 
 export default function SystemAdminPage() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = VALID_TABS.has(searchParams.get('tab'))
     ? searchParams.get('tab')
@@ -134,13 +132,17 @@ export default function SystemAdminPage() {
 
   useEffect(() => {
     const tabParam = searchParams.get('tab');
+    if (tabParam === 'USERS') {
+      navigate('/admin/accounts', { replace: true });
+      return;
+    }
     const resolved = VALID_TABS.has(tabParam) ? tabParam : 'CATEGORIES_ROOMS';
     if (resolved !== activeTab) {
       setActiveTab(resolved);
       setFeedback(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, navigate]);
 
   // ==================== CATEGORY ====================
 
@@ -432,6 +434,7 @@ export default function SystemAdminPage() {
       setConfigTarget(null);
       setFeedback({ type: 'success', text: `Đã cập nhật tham số hệ thống ${code}.` });
       await loadAll();
+      window.dispatchEvent(new CustomEvent('ptit:config-updated'));
     } catch (err) {
       setConfigError(err.response?.data?.message || 'Cập nhật tham số thất bại.');
     } finally {
@@ -443,8 +446,10 @@ export default function SystemAdminPage() {
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-[#1D2126]">Quản trị hệ thống</h1>
-          <p className="mt-0.5 text-[13px] text-slate-500">
+          <h1 className="text-[19px] font-bold tracking-tight text-[#111827]">
+            Quản lý khai báo &amp; cấu hình
+          </h1>
+          <p className="mt-0.5 text-[13px] text-[#6B7280]">
             Quản lý danh mục, mẫu thiết bị, hình ảnh, phòng kho, chính sách mượn và tham số vận hành.
           </p>
         </div>
@@ -862,9 +867,7 @@ export default function SystemAdminPage() {
               </div>
             </div>
           </div>
-        ) : (
-          <AccountManagementTab onGlobalFeedback={setFeedback} />
-        )}
+        ) : null}
       </div>
 
       {/* Category Modal */}

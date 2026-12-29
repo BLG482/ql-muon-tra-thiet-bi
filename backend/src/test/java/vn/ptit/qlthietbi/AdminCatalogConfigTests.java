@@ -3,6 +3,7 @@ package vn.ptit.qlthietbi;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -52,18 +53,43 @@ class AdminCatalogConfigTests {
 
     private String uploadedFilename;
 
+    private long maxThongBaoId;
+    private long maxGiaHanId;
+    private long maxViPhamId;
+    private long maxCtpmId;
+    private long maxLsttId;
+    private long maxPhieuId;
+    private long maxTbId;
+    private long maxMauId;
+    private long maxDmId;
+    private long maxPkId;
+
+    @BeforeEach
+    void captureBaseline() {
+        maxThongBaoId = maxId("THONG_BAO");
+        maxGiaHanId = maxId("YEU_CAU_GIA_HAN");
+        maxViPhamId = maxId("PHIEU_VI_PHAM");
+        maxCtpmId = maxId("CHI_TIET_PHIEU_MUON");
+        maxLsttId = maxId("LICH_SU_TRANG_THAI_PHIEU");
+        maxPhieuId = maxId("PHIEU_MUON");
+        maxTbId = maxId("THIET_BI");
+        maxMauId = maxId("MAU_THIET_BI");
+        maxDmId = maxId("DANH_MUC_THIET_BI");
+        maxPkId = maxId("PHONG_KHO");
+    }
+
     @AfterEach
     void cleanup() throws Exception {
-        jdbcTemplate.update("DELETE FROM THONG_BAO");
-        jdbcTemplate.update("DELETE FROM YEU_CAU_GIA_HAN");
-        jdbcTemplate.update("DELETE FROM PHIEU_VI_PHAM");
-        jdbcTemplate.update("DELETE FROM CHI_TIET_PHIEU_MUON");
-        jdbcTemplate.update("DELETE FROM LICH_SU_TRANG_THAI_PHIEU");
-        jdbcTemplate.update("DELETE FROM PHIEU_MUON");
-        jdbcTemplate.update("DELETE FROM THIET_BI WHERE id > 6");
-        jdbcTemplate.update("DELETE FROM MAU_THIET_BI WHERE id > 3");
-        jdbcTemplate.update("DELETE FROM DANH_MUC_THIET_BI WHERE id > 3");
-        jdbcTemplate.update("DELETE FROM PHONG_KHO WHERE id > 2");
+        jdbcTemplate.update("DELETE FROM THONG_BAO WHERE id > ?", maxThongBaoId);
+        jdbcTemplate.update("DELETE FROM YEU_CAU_GIA_HAN WHERE id > ?", maxGiaHanId);
+        jdbcTemplate.update("DELETE FROM PHIEU_VI_PHAM WHERE id > ?", maxViPhamId);
+        jdbcTemplate.update("DELETE FROM CHI_TIET_PHIEU_MUON WHERE id > ?", maxCtpmId);
+        jdbcTemplate.update("DELETE FROM LICH_SU_TRANG_THAI_PHIEU WHERE id > ?", maxLsttId);
+        jdbcTemplate.update("DELETE FROM PHIEU_MUON WHERE id > ?", maxPhieuId);
+        jdbcTemplate.update("DELETE FROM THIET_BI WHERE id > ?", maxTbId);
+        jdbcTemplate.update("DELETE FROM MAU_THIET_BI WHERE id > ?", maxMauId);
+        jdbcTemplate.update("DELETE FROM DANH_MUC_THIET_BI WHERE id > ?", maxDmId);
+        jdbcTemplate.update("DELETE FROM PHONG_KHO WHERE id > ?", maxPkId);
         jdbcTemplate.update("UPDATE CHINH_SACH_MUON SET don_gia_phat_tre = 20000.00, so_tb_toi_da = 3, nv_cap_nhat_id = 1 WHERE loai_nguoi_muon = 'SinhVien'");
         jdbcTemplate.update("UPDATE CAU_HINH_HE_THONG SET gia_tri = '12', nv_cap_nhat_id = 1 WHERE ma_tham_so = 'GIO_GIAN_CACH_DON_DOC'");
         if (uploadedFilename != null) {
@@ -71,6 +97,11 @@ class AdminCatalogConfigTests {
             Files.deleteIfExists(p);
             uploadedFilename = null;
         }
+    }
+
+    private long maxId(String table) {
+        Long v = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM " + table, Long.class);
+        return v != null ? v : 0L;
     }
 
     @Test
@@ -136,7 +167,7 @@ class AdminCatalogConfigTests {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(String.format(
-                                "{\"maMauTb\":\"MTB_SONY_A6400\",\"danhMucId\":%d,\"tenMauTb\":\"Sony Alpha A6400\",\"hangSanXuat\":\"Sony\",\"model\":\"ILCE-6400\",\"nguyenGiaMacDinh\":21000000,\"hinhAnhUrl\":\"%s\"}",
+                                "{\"maMauTb\":\"MTB_TEST_CAM_01\",\"danhMucId\":%d,\"tenMauTb\":\"Sony Alpha A6400 Test\",\"hangSanXuat\":\"Sony\",\"model\":\"ILCE-6400\",\"nguyenGiaMacDinh\":21000000,\"hinhAnhUrl\":\"%s\"}",
                                 dmId, imgUrl)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.hinhAnhUrl").value(imgUrl))
