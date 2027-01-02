@@ -450,7 +450,9 @@ public class QuanTriService {
     }
 
     private void validateConfigValue(String code, String value) {
-        if (POSITIVE_INT_PARAMS.contains(code)) {
+        if ("GIO_MO_CUA_KHO".equals(code)) {
+            WarehouseHours.parse(value);
+        } else if (POSITIVE_INT_PARAMS.contains(code)) {
             try {
                 int v = Integer.parseInt(value);
                 if (v <= 0) {

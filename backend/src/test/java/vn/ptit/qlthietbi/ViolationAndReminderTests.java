@@ -96,7 +96,7 @@ class ViolationAndReminderTests {
                 .andExpect(status().isForbidden());
 
         // Tạo 2 phiếu A và B
-        LocalDateTime start = LocalDateTime.now().plusDays(1).withMinute(0).withSecond(0).withNano(0);
+        LocalDateTime start = LocalDateTime.now().plusDays(1).withHour(9).withMinute(0).withSecond(0).withNano(0);
         LocalDateTime end = start.plusDays(2);
         JsonNode loanA = createLoan(borrowerToken, 2, 1, start, end);
         JsonNode loanB = createLoan(borrowerToken, 3, 1, start, end);
@@ -181,7 +181,14 @@ class ViolationAndReminderTests {
                         .content(String.format("{\"items\":[{\"chiTietPmId\":%d,\"tinhTrangKhiTra\":\"Tot\"}]}", ctA)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.trangThaiPhieu").value("DangMuon"))
+                .andExpect(jsonPath("$.data.choThanhToan").value(true))
+                .andExpect(jsonPath("$.data.quaHan").value(false))
                 .andExpect(jsonPath("$.data.soViPhamChuaThanhToan").value(2));
+
+        mockMvc.perform(post("/api/vi-pham/don-doc/" + idA)
+                        .header("Authorization", "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
 
         Long vp2Id = jdbcTemplate.queryForObject(
                 "SELECT id FROM PHIEU_VI_PHAM WHERE phieu_muon_id = ? AND loai_vi_pham = 'TreHan'", Long.class, idA);
@@ -227,7 +234,7 @@ class ViolationAndReminderTests {
         String staffToken = login("staff01", "Password@123");
         String adminToken = login("admin", "Password@123");
 
-        LocalDateTime start = LocalDateTime.now().plusDays(1).withMinute(0).withSecond(0).withNano(0);
+        LocalDateTime start = LocalDateTime.now().plusDays(1).withHour(9).withMinute(0).withSecond(0).withNano(0);
         LocalDateTime end = start.plusDays(2);
         JsonNode loan = createLoan(borrowerToken, 1, 1, start, end);
         long id = loan.path("id").asLong();
@@ -284,6 +291,7 @@ class ViolationAndReminderTests {
         mockMvc.perform(post("/api/phieu-muon/" + phieuId + "/duyet")
                         .header("Authorization", "Bearer " + staffToken))
                 .andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE PHIEU_MUON SET ngay_muon_du_kien = NOW() WHERE id = ?", phieuId);
         mockMvc.perform(post("/api/phieu-muon/" + phieuId + "/ban-giao")
                         .header("Authorization", "Bearer " + staffToken)
                         .contentType(MediaType.APPLICATION_JSON)

@@ -2,6 +2,7 @@ package vn.ptit.qlthietbi.service;
 
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import vn.ptit.qlthietbi.common.enums.KenhGui;
@@ -137,7 +138,7 @@ public class ViPhamService {
     /**
      * Lập biên bản vi phạm mới (Snapshot đơn giá tại thời điểm lập + kiểm tra Composite FK).
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ViPhamResponse createViolation(String staffUsername, CreateViolationRequest request) {
         NguoiDung staff = getNguoiDungByUsername(staffUsername);
         PhieuMuon pm = phieuMuonRepository.findByIdForUpdate(request.phieuMuonId())
@@ -170,6 +171,11 @@ public class ViPhamService {
 
         if (request.loaiViPham() == LoaiViPham.TreHan && soNgayTre <= 0) {
             throw new BusinessException("Vi phạm trễ hạn phải có số ngày trễ lớn hơn 0");
+        }
+        if (soNgayTre > 0 && phieuViPhamRepository.findByPhieuMuonIdIn(List.of(pm.getId())).stream()
+                .anyMatch(vp -> vp.overlapsLateFee(request.chiTietPmId()))) {
+            throw new BusinessException("Đã có biên bản tính phạt trễ cho toàn bộ hoặc một phần thiết bị đã chọn. "
+                    + "Nếu chỉ thu tiền đền bù, hãy đặt số ngày trễ bằng 0.");
         }
 
         BigDecimal tienPhatTre = soNgayTre > 0
@@ -217,7 +223,7 @@ public class ViPhamService {
     /**
      * Xác nhận thu phạt; nếu đã thu hồi đủ máy và không còn nợ phạt thì tự động chốt phiếu DaHoanThanh.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ViPhamResponse confirmPayment(String staffUsername, Long viPhamId) {
         NguoiDung staff = getNguoiDungByUsername(staffUsername);
         PhieuViPham vp = phieuViPhamRepository.findByIdForUpdate(viPhamId)
@@ -274,15 +280,16 @@ public class ViPhamService {
     /**
      * Gửi thông báo đôn đốc quá hạn, kiểm soát giãn cách theo GIO_GIAN_CACH_DON_DOC.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ThongBaoResponse sendOverdueReminder(String staffUsername, Long phieuId, SendReminderRequest request) {
         NguoiDung staff = getNguoiDungByUsername(staffUsername);
         PhieuMuon pm = phieuMuonRepository.findByIdForUpdate(phieuId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu mượn id=" + phieuId));
 
         LocalDateTime now = LocalDateTime.now();
-        if (pm.getTrangThaiPhieu() != TrangThaiPhieuMuon.DangMuon || pm.getHanTra() == null || !pm.getHanTra().isBefore(now)) {
-            throw new BusinessException("Chỉ có thể gửi đôn đốc cho phiếu đang mượn và đã quá hạn trả");
+        int overdueDays = computeOverdueDays(pm, now);
+        if (overdueDays == 0) {
+            throw new BusinessException("Chỉ có thể gửi đôn đốc khi còn thiết bị quá hạn chưa trả");
         }
 
         int intervalHours = getIntConfig("GIO_GIAN_CACH_DON_DOC", 12);
@@ -299,7 +306,6 @@ public class ViPhamService {
             }
         }
 
-        int overdueDays = computeOverdueDays(pm, now);
         String baseContent = "Phiếu mượn " + pm.getMaPhieu() + " đã quá hạn trả " + overdueDays
                 + " ngày (hạn trả: " + pm.getHanTra().format(VN_TIME)
                 + "). Đề nghị hoàn trả thiết bị ngay tại phòng kho để hạn chế phát sinh thêm tiền phạt.";
@@ -353,7 +359,8 @@ public class ViPhamService {
     private int computeOverdueDays(PhieuMuon pm, LocalDateTime now) {
         if (pm.getTrangThaiPhieu() != TrangThaiPhieuMuon.DangMuon
                 || pm.getHanTra() == null
-                || !pm.getHanTra().isBefore(now)) {
+                || !pm.getHanTra().isBefore(now)
+                || !phieuMuonRepository.hasOutstandingUnits(pm.getId())) {
             return 0;
         }
         return (int) Math.max(1, Math.ceil(Duration.between(pm.getHanTra(), now).toSeconds() / 86400.0));

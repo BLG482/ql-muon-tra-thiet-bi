@@ -26,26 +26,17 @@ import { useAuth } from '../../context/AuthContext';
 import {
   RETURN_CONDITION_LABELS,
   ROLES,
+  STATUS_LABELS,
   VIOLATION_TYPE_LABELS,
 } from '../../utils/constants';
-import { formatCurrencyVND, formatDateTimeVN } from '../../utils/formatters';
+import { formatCurrencyVND, formatDateTimeVN, loanDisplayStatus } from '../../utils/formatters';
 import StatusBadge from '../../components/common/StatusBadge';
 import ModalShell from '../../components/common/ModalShell';
 
 const VIEW_TABS = [
-  { key: 'LIST', label: 'Danh sách phiếu mượn' },
-  { key: 'EXTENSIONS', label: 'Yêu cầu gia hạn' },
-  { key: 'SCHEDULE', label: 'Quản lý lịch mượn trả thiết bị' },
-];
-
-const STATUS_OPTIONS = [
-  { key: 'ALL', label: '-- Chọn tình trạng --' },
-  { key: 'CHO_DUYET', label: 'Chờ duyệt' },
-  { key: 'DA_DUYET', label: 'Đã duyệt - Chờ giao' },
-  { key: 'DANG_MUON', label: 'Đang mượn' },
-  { key: 'QUA_HAN', label: 'Quá hạn' },
-  { key: 'DA_HOAN_THANH', label: 'Đã hoàn thành' },
-  { key: 'DA_HUY_TU_CHOI', label: 'Đã hủy / Từ chối' },
+  { key: 'LIST', label: 'Phiếu mượn' },
+  { key: 'EXTENSIONS', label: 'Gia hạn' },
+  { key: 'SCHEDULE', label: 'Lịch mượn trả' },
 ];
 
 const QUICK_STATUS_CHIPS = [
@@ -54,6 +45,7 @@ const QUICK_STATUS_CHIPS = [
   { key: 'DA_DUYET', label: 'Đã duyệt' },
   { key: 'DANG_MUON', label: 'Đang mượn' },
   { key: 'QUA_HAN', label: 'Quá hạn', tone: 'red' },
+  { key: 'CHO_THANH_TOAN', label: STATUS_LABELS.ChoThanhToan, tone: 'amber' },
   { key: 'DA_HOAN_THANH', label: 'Đã hoàn thành' },
   { key: 'DA_HUY_TU_CHOI', label: 'Hủy / Từ chối' },
 ];
@@ -146,7 +138,9 @@ function matchesTab(pm, statusKey) {
     case 'DA_DUYET':
       return pm.trangThaiPhieu === 'DaDuyet';
     case 'DANG_MUON':
-      return pm.trangThaiPhieu === 'DangMuon' && !pm.quaHan;
+      return loanDisplayStatus(pm) === 'DangMuon' && !pm.quaHan;
+    case 'CHO_THANH_TOAN':
+      return pm.choThanhToan;
     case 'QUA_HAN':
       return Boolean(pm.quaHan);
     case 'DA_HOAN_THANH':
@@ -158,6 +152,13 @@ function matchesTab(pm, statusKey) {
   }
 }
 
+function pickupState(loan, now) {
+  const awaiting = ['ChoDuyet', 'DaDuyet'].includes(loan?.trangThaiPhieu);
+  const expired = awaiting && new Date(loan.hanNhanMay ?? loan.hanTra).getTime() <= now;
+  const early = awaiting && new Date(loan.ngayMuonDuKien).getTime() > now;
+  return { awaiting, expired, early };
+}
+
 export default function LoanManagementPage() {
   const { user } = useAuth();
   const canAct = user?.vaiTro === ROLES.STAFF || user?.vaiTro === ROLES.ADMIN;
@@ -166,6 +167,11 @@ export default function LoanManagementPage() {
   const [pendingExtensions, setPendingExtensions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [viewTab, setViewTab] = useState('LIST'); // 'LIST' | 'EXTENSIONS' | 'SCHEDULE'
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, []);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [filterFromDate, setFilterFromDate] = useState('');
   const [filterToDate, setFilterToDate] = useState('');
@@ -281,20 +287,7 @@ export default function LoanManagementPage() {
       'Mục đích / Ghi chú',
     ];
     const statusText = (pm) => {
-      const base =
-        pm.trangThaiPhieu === 'ChoDuyet'
-          ? 'Chờ duyệt'
-          : pm.trangThaiPhieu === 'DaDuyet'
-          ? 'Đã duyệt'
-          : pm.trangThaiPhieu === 'DangMuon'
-          ? 'Đang mượn'
-          : pm.trangThaiPhieu === 'DaHoanThanh'
-          ? 'Đã hoàn thành'
-          : pm.trangThaiPhieu === 'TuChoi'
-          ? 'Từ chối'
-          : pm.trangThaiPhieu === 'DaHuy'
-          ? 'Đã hủy'
-          : pm.trangThaiPhieu;
+      const base = STATUS_LABELS[loanDisplayStatus(pm)] || pm.trangThaiPhieu;
       return pm.quaHan ? `${base} (Quá hạn)` : base;
     };
     const rows = visibleLoans.map((pm, idx) => [
@@ -333,10 +326,11 @@ export default function LoanManagementPage() {
       setApproveTarget(null);
       setFeedback({
         type: 'success',
-        text: `Đã phê duyệt phiếu ${res.data.maPhieu} → chuyển sang tab "Đã duyệt - Chờ giao".`,
+        text: `Đã duyệt phiếu ${res.data.maPhieu}. Giờ hẹn nhận máy ${formatDateTimeVN(res.data.ngayMuonDuKien)}.`,
       });
       await loadLoans();
     } catch (err) {
+      setApproveTarget(null);
       setFeedback({
         type: 'error',
         text: err.response?.data?.message || 'Phê duyệt thất bại.',
@@ -417,12 +411,12 @@ export default function LoanManagementPage() {
       const entry = handoverInputs[ct.id] || {};
       const code = (entry.code || '').trim();
       if (!code) {
-        setHandoverError(`Vui lòng nhập hoặc chọn mã QR/Serial cho "${ct.tenMauTb}".`);
+        setHandoverError(`Vui lòng nhập hoặc chọn mã QR hoặc số sê-ri cho "${ct.tenMauTb}".`);
         return;
       }
       const norm = code.toLowerCase();
       if (seenCodes.has(norm)) {
-        setHandoverError(`Mã QR/Serial "${code}" bị nhập trùng cho 2 thiết bị trong cùng phiếu.`);
+        setHandoverError(`Mã QR hoặc số sê-ri "${code}" bị nhập trùng cho 2 thiết bị trong cùng phiếu.`);
         return;
       }
       seenCodes.add(norm);
@@ -440,7 +434,7 @@ export default function LoanManagementPage() {
       setHandoverTarget(null);
       setFeedback({
         type: 'success',
-        text: `Đã xuất kho bàn giao phiếu ${res.data.maPhieu} → chuyển sang "Đang mượn" (ACID Transaction hoàn tất).`,
+        text: `Đã giao thiết bị. Phiếu ${res.data.maPhieu} đã chuyển sang trạng thái Đang mượn.`,
       });
       await loadLoans();
     } catch (err) {
@@ -496,9 +490,9 @@ export default function LoanManagementPage() {
       if (updated.trangThaiPhieu === 'DaHoanThanh') {
         msg += 'Phiếu đã được chốt "Đã hoàn thành".';
       } else if (updated.soViPhamChuaThanhToan > 0) {
-        msg += `Phát sinh ${updated.soViPhamChuaThanhToan} biên bản phạt (${formatCurrencyVND(
+        msg += `Còn ${updated.soViPhamChuaThanhToan} biên bản chưa thanh toán (${formatCurrencyVND(
           updated.tongTienPhatChuaThanhToan
-        )}) — chưa đóng phiếu cho tới khi thu phạt xong.`;
+        )}).`;
       } else {
         msg += 'Phiếu vẫn giữ "Đang mượn" vì còn thiết bị chưa hoàn trả.';
       }
@@ -581,13 +575,16 @@ export default function LoanManagementPage() {
         viPhamApi.listViolations({ phieuMuonId: loan.id }),
         viPhamApi.getViolationPreview(loan.id),
       ]);
-      setViolationList(listRes.data || []);
+      const existing = listRes.data || [];
+      setViolationList(existing);
       const preview = previewRes.data || null;
       setViolationPreview(preview);
+      const hasLateFee = existing.some((vp) => vp.loaiViPham === 'TreHan' || vp.tienPhatTre > 0);
+      const lateDays = hasLateFee ? 0 : preview?.soNgayTreHienTai || 0;
       setVpForm({
-        loaiViPham: preview?.soNgayTreHienTai > 0 ? 'TreHan' : 'HuHong',
+        loaiViPham: lateDays > 0 ? 'TreHan' : 'HuHong',
         chiTietPmId: '',
-        soNgayTre: String(preview?.soNgayTreHienTai || 0),
+        soNgayTre: String(lateDays),
         chiPhiDenBu: '0',
         moTa: '',
       });
@@ -765,199 +762,198 @@ export default function LoanManagementPage() {
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   })();
 
-  const renderLoanRow = (loan, idx) => (
-    <tr key={loan.id} className="transition hover:bg-[#F9FAFB]">
-      <td className="tabular-nums border border-[#E5E7EB] px-2 py-2.5 text-center align-top text-[#4B5563]">
-        {idx + 1}
-      </td>
-      <td className="border border-[#E5E7EB] px-2.5 py-2.5 text-center align-top whitespace-nowrap">
-        <div className="inline-flex items-center justify-center gap-1">
-          <button
-            type="button"
-            onClick={() => setDetailTarget(loan)}
-            title="Xem chi tiết phiếu"
-            aria-label={`Xem chi tiết ${loan.maPhieu}`}
-            className="inline-flex h-6 w-6 items-center justify-center rounded text-[#4B5563] transition hover:bg-[#F3F4F6] hover:text-[#111827]"
-          >
-            <Eye className="h-3.5 w-3.5" />
-          </button>
-
-          {canAct && loan.trangThaiPhieu === 'ChoDuyet' && (
-            <>
-              <button
-                type="button"
-                onClick={() => setApproveTarget(loan)}
-                title="Phê duyệt phiếu mượn"
-                aria-label={`Phê duyệt ${loan.maPhieu}`}
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-[#15803D] transition hover:bg-[#DCFCE7]"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setRejectTarget(loan);
-                  setRejectReason('');
-                  setRejectError('');
-                }}
-                title="Từ chối phiếu mượn"
-                aria-label={`Từ chối ${loan.maPhieu}`}
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-[#DC2626] transition hover:bg-[#FEE2E2]"
-              >
-                <XCircle className="h-3.5 w-3.5" />
-              </button>
-            </>
+  const detailPickup = pickupState(detailTarget, now);
+  const renderLoanRow = (loan) => {
+    const { awaiting, expired, early } = pickupState(loan, now);
+    return (
+      <tr key={loan.id} className="loan-row transition hover:bg-[#F9FAFB]">
+        <td className="loan-borrower">
+          <div className="font-mono font-semibold text-[#111827]">{loan.maPhieu}</div>
+          <div className="font-medium text-[#111827]">{loan.tenNguoiMuon}</div>
+          <div className="font-mono text-[12px] text-[#6B7280]">{loan.maNguoiMuon}</div>
+        </td>
+        <td className="text-[#374151]">
+          <div className="tabular-nums font-medium text-[#111827]">
+            Thiết bị: {loan.chiTiets?.length || 0}
+          </div>
+          {loan.chiTiets.some((ct) => ct.maQr) ? (
+            <ul className="mt-0.5 space-y-0.5 text-xs text-[#4B5563]">
+              {loan.chiTiets.map((ct) => (
+                <li key={ct.id}>
+                  <span>{ct.tenMauTb}</span>{' '}
+                  <span className="font-mono text-[12px] text-[#6B7280]">
+                    ({ct.maQr || 'chưa gán'})
+                  </span>
+                  {ct.ngayTraThucTe && (
+                    <span className="ml-1 rounded-full bg-[#DCFCE7] px-1.5 py-0.5 text-[10px] font-medium text-[#15803D]">
+                      Đã trả
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <ul className="mt-0.5 space-y-0.5 text-xs text-[#4B5563]">
+              {summarizeItems(loan.chiTiets).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
           )}
-
-          {canAct && loan.trangThaiPhieu === 'DaDuyet' && (
+        </td>
+        <td className="loan-dates tabular-nums text-[#374151]">
+          <div>Mượn: {formatDateTimeVN(loan.ngayMuonDuKien)}</div>
+          <div className={loan.quaHan ? 'font-semibold text-[#DC2626]' : ''}>
+            Hạn trả: {formatDateTimeVN(loan.hanTra)}
+          </div>
+          {awaiting && loan.hanNhanMay && loan.hanNhanMay !== loan.hanTra && (
+            <div className="text-[12px] text-[#5C6370]">Hạn nhận: {formatDateTimeVN(loan.hanNhanMay)}</div>
+          )}
+        </td>
+        <td className="loan-status text-center">
+          <div className="inline-flex flex-col items-center gap-1">
+            <StatusBadge status={loanDisplayStatus(loan)} />
+            {loan.quaHan && (
+              <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FEE2E2] px-2 py-0.5 text-[12px] font-medium text-[#DC2626]">
+                Quá hạn
+              </span>
+            )}
+            {!loan.quaHan && loan.sapDenHan24h && (
+              <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[12px] font-medium text-[#B45309]">
+                Sắp đến hạn
+              </span>
+            )}
+            {loan.coYeuCauGiaHanChoDuyet && (
+              <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#E0F2FE] px-2 py-0.5 text-[12px] font-medium text-[#0369A1]">
+                Chờ gia hạn
+              </span>
+            )}
+          </div>
+        </td>
+        <td className="loan-note text-[#4B5563]">
+          {loan.mucDichSuDung && <div className="line-clamp-2">{loan.mucDichSuDung}</div>}
+          {loan.lyDoTuChoiHuy && (
+            <div className="mt-0.5 text-[12px] text-[#DC2626]">
+              <strong>Lý do:</strong> {loan.lyDoTuChoiHuy}
+            </div>
+          )}
+          {loan.soViPhamChuaThanhToan > 0 && (
+            <div className="tabular-nums mt-0.5 text-[12px] font-semibold text-[#DC2626]">
+              Nợ phạt: {formatCurrencyVND(loan.tongTienPhatChuaThanhToan)} (
+              {loan.soViPhamChuaThanhToan} biên bản)
+            </div>
+          )}
+        </td>
+        <td className="loan-actions">
+          <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
-              onClick={() => openHandoverModal(loan)}
-              title="Xuất kho bàn giao QR"
-              aria-label={`Xuất kho QR ${loan.maPhieu}`}
-              className="inline-flex h-6 w-6 items-center justify-center rounded text-[#1D2126] transition hover:bg-[#E5E7EB]"
+              onClick={() => setDetailTarget(loan)}
+              title="Xem chi tiết phiếu"
+              aria-label={`Xem chi tiết ${loan.maPhieu}`}
+              className="inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 text-xs font-medium text-[#4B5563] transition hover:bg-[#F3F4F6] hover:text-[#111827]"
             >
-              <QrCode className="h-3.5 w-3.5" />
+              <Eye className="h-3.5 w-3.5" /> Chi tiết
             </button>
-          )}
 
-          {canAct && loan.trangThaiPhieu === 'DangMuon' && (
-            <>
-              {loan.chiTiets.some((ct) => !ct.ngayTraThucTe) && (
+            {expired && <span className="self-center text-xs text-[#B45309]">Hết hạn nhận máy</span>}
+            {canAct && !expired && loan.trangThaiPhieu === 'ChoDuyet' && (
+              <>
                 <button
                   type="button"
-                  onClick={() => openReturnModal(loan)}
-                  title="Nhận trả thiết bị"
-                  aria-label={`Nhận trả ${loan.maPhieu}`}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded text-[#C8102E] transition hover:bg-[#FFF1F2]"
+                  onClick={() => setApproveTarget(loan)}
+                  title="Phê duyệt phiếu mượn"
+                  aria-label={`Duyệt ${loan.maPhieu}`}
+                  className="inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 text-xs font-medium text-[#15803D] transition hover:bg-[#DCFCE7]"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Duyệt
                 </button>
-              )}
-              {loan.quaHan && (
                 <button
                   type="button"
                   onClick={() => {
-                    setReminderTarget(loan);
-                    setReminderNote('');
-                    setReminderError('');
+                    setRejectTarget(loan);
+                    setRejectReason('');
+                    setRejectError('');
                   }}
-                  title="Gửi đôn đốc quá hạn"
-                  aria-label={`Đôn đốc ${loan.maPhieu}`}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded text-[#B45309] transition hover:bg-[#FEF3C7]"
+                  title="Từ chối phiếu mượn"
+                  aria-label={`Từ chối ${loan.maPhieu}`}
+                  className="inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 text-xs font-medium text-[#DC2626] transition hover:bg-[#FEE2E2]"
                 >
-                  <BellRing className="h-3.5 w-3.5" />
+                  <XCircle className="h-3.5 w-3.5" /> Từ chối
                 </button>
-              )}
-            </>
-          )}
+              </>
+            )}
 
-          {canAct &&
-            (loan.trangThaiPhieu === 'DangMuon' || loan.trangThaiPhieu === 'DaHoanThanh') && (
+            {canAct && !expired && loan.trangThaiPhieu === 'DaDuyet' && early && (
+              <span className="self-center text-xs text-[#5C6370]">Chưa đến giờ giao</span>
+            )}
+            {canAct && !expired && !early && loan.trangThaiPhieu === 'DaDuyet' && (
               <button
                 type="button"
-                onClick={() => openViolationModal(loan)}
-                title={
-                  loan.soViPhamChuaThanhToan > 0
-                    ? `Biên bản vi phạm (${loan.soViPhamChuaThanhToan} chưa thanh toán)`
-                    : 'Biên bản vi phạm'
-                }
-                aria-label={`Vi phạm ${loan.maPhieu}`}
-                className={`inline-flex h-6 w-6 items-center justify-center rounded transition ${
-                  loan.soViPhamChuaThanhToan > 0
-                    ? 'text-[#DC2626] hover:bg-[#FEE2E2]'
-                    : 'text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827]'
-                }`}
+                onClick={() => openHandoverModal(loan)}
+                title="Giao thiết bị"
+                aria-label={`Giao máy ${loan.maPhieu}`}
+                className="inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 text-xs font-medium text-[#1D2126] transition hover:bg-[#E5E7EB]"
               >
-                <AlertTriangle className="h-3.5 w-3.5" />
+                <QrCode className="h-3.5 w-3.5" /> Giao máy
               </button>
             )}
-        </div>
-      </td>
-      <td className="border border-[#E5E7EB] px-3 py-2.5 align-top whitespace-nowrap">
-        <div className="font-mono font-semibold text-[#111827]">{loan.maPhieu}</div>
-        <div className="tabular-nums mt-0.5 text-[11px] text-[#9CA3AF]">
-          {formatDateTimeVN(loan.ngayTao)}
-        </div>
-      </td>
-      <td className="border border-[#E5E7EB] px-3 py-2.5 align-top">
-        <div className="font-medium text-[#111827]">{loan.tenNguoiMuon}</div>
-        <div className="font-mono text-[11px] text-[#6B7280]">{loan.maNguoiMuon}</div>
-      </td>
-      <td className="border border-[#E5E7EB] px-3 py-2.5 align-top">
-        <div className="tabular-nums font-medium text-[#111827]">
-          Thiết bị: {loan.chiTiets?.length || 0}
-        </div>
-        {loan.chiTiets.some((ct) => ct.maQr) ? (
-          <ul className="mt-0.5 space-y-0.5 text-[11.5px] text-[#4B5563]">
-            {loan.chiTiets.map((ct) => (
-              <li key={ct.id}>
-                <span>{ct.tenMauTb}</span>{' '}
-                <span className="font-mono text-[10.5px] text-[#6B7280]">
-                  ({ct.maQr || 'chưa gán'})
-                </span>
-                {ct.ngayTraThucTe && (
-                  <span className="ml-1 rounded-full bg-[#DCFCE7] px-1.5 py-0.5 text-[10px] font-medium text-[#15803D]">
-                    Đã trả
-                  </span>
+
+            {canAct && loan.trangThaiPhieu === 'DangMuon' && (
+              <>
+                {loan.chiTiets.some((ct) => !ct.ngayTraThucTe) && (
+                  <button
+                    type="button"
+                    onClick={() => openReturnModal(loan)}
+                    title="Nhận trả thiết bị"
+                    aria-label={`Nhận trả ${loan.maPhieu}`}
+                    className="inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 text-xs font-medium text-[#C8102E] transition hover:bg-[#FFF1F2]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> Nhận trả
+                  </button>
                 )}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <ul className="mt-0.5 space-y-0.5 text-[11.5px] text-[#4B5563]">
-            {summarizeItems(loan.chiTiets).map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        )}
-      </td>
-      <td className="tabular-nums border border-[#E5E7EB] px-3 py-2.5 align-top whitespace-nowrap text-[#374151]">
-        {formatDateTimeVN(loan.ngayMuonDuKien)}
-      </td>
-      <td
-        className={`tabular-nums border border-[#E5E7EB] px-3 py-2.5 align-top whitespace-nowrap ${
-          loan.quaHan ? 'font-semibold text-[#DC2626]' : 'text-[#374151]'
-        }`}
-      >
-        {formatDateTimeVN(loan.hanTra)}
-      </td>
-      <td className="border border-[#E5E7EB] px-2.5 py-2.5 text-center align-top">
-        <div className="inline-flex flex-col items-center gap-1">
-          <StatusBadge status={loan.trangThaiPhieu} />
-          {loan.quaHan && (
-            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FEE2E2] px-2 py-0.5 text-[11px] font-medium text-[#DC2626]">
-              Quá hạn
-            </span>
-          )}
-          {!loan.quaHan && loan.sapDenHan24h && (
-            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10.5px] font-medium text-[#B45309]">
-              Sắp đến hạn
-            </span>
-          )}
-          {loan.coYeuCauGiaHanChoDuyet && (
-            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#E0F2FE] px-2 py-0.5 text-[10.5px] font-medium text-[#0369A1]">
-              Chờ gia hạn
-            </span>
-          )}
-        </div>
-      </td>
-      <td className="max-w-[240px] border border-[#E5E7EB] px-3 py-2.5 align-top text-[#4B5563]">
-        <div className="line-clamp-2">{loan.mucDichSuDung || '—'}</div>
-        {loan.lyDoTuChoiHuy && (
-          <div className="mt-0.5 text-[11px] text-[#DC2626]">
-            <strong>Lý do:</strong> {loan.lyDoTuChoiHuy}
+                {loan.quaHan && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReminderTarget(loan);
+                      setReminderNote('');
+                      setReminderError('');
+                    }}
+                    title="Gửi đôn đốc quá hạn"
+                    aria-label={`Nhắc trả ${loan.maPhieu}`}
+                    className="inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 text-xs font-medium text-[#B45309] transition hover:bg-[#FEF3C7]"
+                  >
+                    <BellRing className="h-3.5 w-3.5" /> Nhắc trả
+                  </button>
+                )}
+              </>
+            )}
+
+            {canAct &&
+              (loan.trangThaiPhieu === 'DangMuon' || loan.trangThaiPhieu === 'DaHoanThanh') && (
+                <button
+                  type="button"
+                  onClick={() => openViolationModal(loan)}
+                  title={
+                    loan.soViPhamChuaThanhToan > 0
+                      ? `Biên bản vi phạm (${loan.soViPhamChuaThanhToan} chưa thanh toán)`
+                      : 'Biên bản vi phạm'
+                  }
+                  aria-label={`Vi phạm ${loan.maPhieu}`}
+                  className={`inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 text-xs font-medium transition ${
+                    loan.soViPhamChuaThanhToan > 0
+                      ? 'text-[#DC2626] hover:bg-[#FEE2E2]'
+                      : 'text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827]'
+                  }`}
+                >
+                  <AlertTriangle className="h-3.5 w-3.5" /> Vi phạm
+                </button>
+              )}
           </div>
-        )}
-        {loan.soViPhamChuaThanhToan > 0 && (
-          <div className="tabular-nums mt-0.5 text-[11px] font-semibold text-[#DC2626]">
-            Nợ phạt: {formatCurrencyVND(loan.tongTienPhatChuaThanhToan)} (
-            {loan.soViPhamChuaThanhToan} BB)
-          </div>
-        )}
-      </td>
-    </tr>
-  );
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <div className="space-y-3.5">
@@ -993,7 +989,7 @@ export default function LoanManagementPage() {
       )}
 
       {/* Horizontal Underline Tabs */}
-      <div className="flex flex-wrap gap-6 border-b border-[#E5E7EB] text-[13.5px]">
+      <div className="flex flex-wrap gap-x-3 gap-y-1 border-b sm:gap-x-6 border-[#E5E7EB] text-[13.5px]">
         {VIEW_TABS.map((tab) => {
           const active = viewTab === tab.key;
           const showBadge = tab.key === 'EXTENSIONS' && pendingExtensions.length > 0;
@@ -1010,7 +1006,7 @@ export default function LoanManagementPage() {
             >
               <span>{tab.label}</span>
               {showBadge && (
-                <span className="tabular-nums rounded-full bg-[#FEE2E2] px-1.5 py-0.5 text-[11px] font-semibold text-[#DC2626]">
+                <span className="tabular-nums rounded-full bg-[#FEE2E2] px-1.5 py-0.5 text-[12px] font-semibold text-[#DC2626]">
                   {pendingExtensions.length}
                 </span>
               )}
@@ -1040,6 +1036,7 @@ export default function LoanManagementPage() {
               <button
                 key={chip.key}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setStatusFilter(chip.key)}
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
                   active
@@ -1049,7 +1046,7 @@ export default function LoanManagementPage() {
               >
                 <span className="whitespace-nowrap">{chip.label}</span>
                 <span
-                  className={`tabular-nums rounded-full px-1.5 py-0.25 text-[10.5px] font-semibold ${badgeStyle}`}
+                  className={`tabular-nums rounded-full px-1.5 py-0.25 text-[12px] font-semibold ${badgeStyle}`}
                 >
                   {count}
                 </span>
@@ -1060,46 +1057,33 @@ export default function LoanManagementPage() {
       )}
 
       {/* Single-Row Inline Filter & Action Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <form onSubmit={handleSearch} className="flex flex-1 flex-wrap items-center gap-2 text-xs">
+      <div className="flex flex-wrap items-end justify-between gap-2.5">
+        <form onSubmit={handleSearch} className="flex w-full flex-wrap items-end gap-2 text-xs lg:w-auto lg:flex-1">
           {viewTab !== 'EXTENSIONS' && (
             <>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                aria-label="Lọc theo tình trạng phiếu"
-                className="h-8 rounded border border-[#D1D5DB] bg-white px-2.5 text-xs text-[#374151] focus:border-[#C8102E] focus:outline-none"
-              >
-                {STATUS_OPTIONS.map((opt) => {
-                  const count =
-                    opt.key === 'ALL'
-                      ? allLoans.length
-                      : allLoans.filter((pm) => matchesTab(pm, opt.key)).length;
-                  return (
-                    <option key={opt.key} value={opt.key}>
-                      {opt.key === 'ALL' ? opt.label : `${opt.label} (${count})`}
-                    </option>
-                  );
-                })}
-              </select>
+              <label className="grid min-w-0 flex-1 basis-[45%] gap-1 text-[#4B5563] sm:flex-none">
+                Từ ngày mượn
+                <input
+                  type="date"
+                  value={filterFromDate}
+                  onChange={(e) => setFilterFromDate(e.target.value)}
+                  aria-label="Từ ngày mượn"
+                  title="Từ ngày mượn"
+                  className="h-8 min-w-0 rounded border border-[#D1D5DB] bg-white px-2.5 text-xs text-[#374151] focus:border-[#C8102E] focus:outline-none"
+                />
+              </label>
 
-              <input
-                type="date"
-                value={filterFromDate}
-                onChange={(e) => setFilterFromDate(e.target.value)}
-                aria-label="Từ ngày mượn"
-                title="Từ ngày mượn"
-                className="h-8 rounded border border-[#D1D5DB] bg-white px-2.5 text-xs text-[#374151] focus:border-[#C8102E] focus:outline-none"
-              />
-
-              <input
-                type="date"
-                value={filterToDate}
-                onChange={(e) => setFilterToDate(e.target.value)}
-                aria-label="Đến ngày trả"
-                title="Đến ngày trả"
-                className="h-8 rounded border border-[#D1D5DB] bg-white px-2.5 text-xs text-[#374151] focus:border-[#C8102E] focus:outline-none"
-              />
+              <label className="grid min-w-0 flex-1 basis-[45%] gap-1 text-[#4B5563] sm:flex-none">
+                Đến ngày trả
+                <input
+                  type="date"
+                  value={filterToDate}
+                  onChange={(e) => setFilterToDate(e.target.value)}
+                  aria-label="Đến ngày trả"
+                  title="Đến ngày trả"
+                  className="h-8 min-w-0 rounded border border-[#D1D5DB] bg-white px-2.5 text-xs text-[#374151] focus:border-[#C8102E] focus:outline-none"
+                />
+              </label>
             </>
           )}
 
@@ -1108,7 +1092,8 @@ export default function LoanManagementPage() {
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="Mã phiếu mượn, mã QR, người mượn..."
-            className="h-8 min-w-[200px] flex-1 rounded border border-[#D1D5DB] bg-white px-3 text-xs text-[#111827] focus:border-[#C8102E] focus:outline-none sm:max-w-[260px]"
+            aria-label="Tìm phiếu theo mã phiếu, mã QR hoặc người mượn"
+            className="h-8 min-w-0 flex-1 basis-1/2 sm:min-w-[150px] sm:basis-auto rounded border border-[#D1D5DB] bg-white px-3 text-xs text-[#111827] focus:border-[#C8102E] focus:outline-none sm:max-w-[260px]"
           />
 
           <button
@@ -1137,7 +1122,7 @@ export default function LoanManagementPage() {
               className="inline-flex h-8 items-center gap-1.5 rounded bg-[#C8102E] px-3 text-xs font-semibold text-white transition hover:bg-[#A30D25] disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
-              Xuất excel
+              Tải danh sách
             </button>
           )}
         </div>
@@ -1156,7 +1141,7 @@ export default function LoanManagementPage() {
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
-              <span className="tabular-nums inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 text-[11.5px] font-semibold text-[#111827]">
+              <span className="tabular-nums inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 text-xs font-semibold text-[#111827]">
                 <CalendarDays className="h-3.5 w-3.5 text-[#C8102E]" />
                 Tuần {weekNumber}: {formatShortDate(weekMonday)} – {formatShortDate(weekSunday)}
               </span>
@@ -1176,7 +1161,7 @@ export default function LoanManagementPage() {
                   key={wf.key}
                   type="button"
                   onClick={() => setWeekdayFilter(wf.key)}
-                  className={`whitespace-nowrap rounded border px-2 py-0.5 text-[11px] font-medium transition ${
+                  className={`whitespace-nowrap rounded border px-2 py-0.5 text-[12px] font-medium transition ${
                     weekdayFilter === wf.key
                       ? 'border-[#C8102E] bg-[#C8102E] text-white'
                       : 'border-[#D1D5DB] bg-white text-[#4B5563] hover:bg-[#F3F4F6] hover:text-[#111827]'
@@ -1188,7 +1173,7 @@ export default function LoanManagementPage() {
             </div>
           </div>
 
-          <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[11.5px] font-medium text-[#374151]">
+          <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs font-medium text-[#374151]">
             <input
               type="checkbox"
               checked={groupByDay}
@@ -1213,41 +1198,49 @@ export default function LoanManagementPage() {
               Hiện không có yêu cầu gia hạn nào chờ duyệt.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse border border-[#E5E7EB] text-left text-xs">
+            <div className="loan-list">
+              <table className="loan-table w-full border-collapse text-left text-xs">
                 <thead className="bg-[#F8FAFC] text-[#374151]">
                   <tr>
-                    <th className="w-11 border border-[#E5E7EB] px-2 py-2.5 text-center font-semibold">
-                      STT
-                    </th>
-                    <th className="border border-[#E5E7EB] px-3 py-2.5 text-center font-semibold">
-                      Hành động
-                    </th>
-                    <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold">
-                      Mã phiếu
-                    </th>
-                    <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold">
-                      Người mượn
-                    </th>
-                    <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold">
-                      Thiết bị
-                    </th>
-                    <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold">
-                      Hạn trả cũ → Đề xuất
-                    </th>
-                    <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold">
-                      Lý do gia hạn
-                    </th>
+                    <th>Phiếu / Người mượn</th>
+                    <th>Thiết bị</th>
+                    <th>Hạn trả</th>
+                    <th>Lý do gia hạn</th>
+                    <th>Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {pendingExtensions.map((yc, idx) => (
-                    <tr key={yc.id} className="transition hover:bg-[#F9FAFB]">
-                      <td className="tabular-nums border border-[#E5E7EB] px-2 py-2.5 text-center align-top text-[#4B5563]">
-                        {idx + 1}
+                  {pendingExtensions.map((yc) => (
+                    <tr key={yc.id} className="loan-row transition hover:bg-[#F9FAFB]">
+                      <td>
+                        <div className="font-mono font-semibold text-[#111827]">{yc.maPhieu}</div>
+                        <div className="mt-0.5 text-[12px] text-[#6B7280]">
+                          Gửi: {formatDateTimeVN(yc.ngayYeuCau)}
+                        </div>
+                        <div className="font-medium text-[#111827]">{yc.tenNguoiMuon}</div>
+                        <div className="font-mono text-[12px] text-[#6B7280]">{yc.maNguoiMuon}</div>
                       </td>
-                      <td className="border border-[#E5E7EB] px-2.5 py-2.5 text-center align-top whitespace-nowrap">
-                        {!canAct ? (
+                      <td className="text-[#374151]">
+                        <ul className="space-y-0.5">
+                          {(yc.tomTatThietBi || []).map((line) => (
+                            <li key={line}>{line}</li>
+                          ))}
+                        </ul>
+                      </td>
+                      <td className="loan-dates tabular-nums">
+                        <div className="text-[#6B7280]">Cũ: {formatDateTimeVN(yc.hanTraCu)}</div>
+                        <div className="font-semibold text-[#0369A1]">
+                          Mới: {formatDateTimeVN(yc.hanTraDeXuat)}
+                        </div>
+                      </td>
+                      <td className="text-[#374151]">
+                        <span className="extension-reason font-medium">Lý do: </span>
+                        {yc.lyDoGiaHan}
+                      </td>
+                      <td className="loan-actions">
+                        {new Date(yc.hanTraCu).getTime() <= now ? (
+                          <span className="text-[#B45309]">Đã đến hạn trả</span>
+                        ) : !canAct ? (
                           <span className="text-[#9CA3AF]">Chỉ xem</span>
                         ) : (
                           <div className="inline-flex items-center gap-1">
@@ -1255,10 +1248,10 @@ export default function LoanManagementPage() {
                               type="button"
                               onClick={() => setApproveExtTarget(yc)}
                               title="Phê duyệt gia hạn"
-                              aria-label={`Phê duyệt gia hạn ${yc.maPhieu}`}
-                              className="inline-flex h-6 w-6 items-center justify-center rounded text-[#15803D] transition hover:bg-[#DCFCE7]"
+                              aria-label={`Duyệt gia hạn ${yc.maPhieu}`}
+                              className="inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 text-xs font-medium text-[#15803D] transition hover:bg-[#DCFCE7]"
                             >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Duyệt
                             </button>
                             <button
                               type="button"
@@ -1269,38 +1262,12 @@ export default function LoanManagementPage() {
                               }}
                               title="Từ chối gia hạn"
                               aria-label={`Từ chối gia hạn ${yc.maPhieu}`}
-                              className="inline-flex h-6 w-6 items-center justify-center rounded text-[#DC2626] transition hover:bg-[#FEE2E2]"
+                              className="inline-flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 text-xs font-medium text-[#DC2626] transition hover:bg-[#FEE2E2]"
                             >
-                              <XCircle className="h-3.5 w-3.5" />
+                              <XCircle className="h-3.5 w-3.5" /> Từ chối
                             </button>
                           </div>
                         )}
-                      </td>
-                      <td className="border border-[#E5E7EB] px-3 py-2.5 align-top whitespace-nowrap">
-                        <div className="font-mono font-semibold text-[#111827]">{yc.maPhieu}</div>
-                        <div className="mt-0.5 text-[11px] text-[#9CA3AF]">
-                          Gửi: {formatDateTimeVN(yc.ngayYeuCau)}
-                        </div>
-                      </td>
-                      <td className="border border-[#E5E7EB] px-3 py-2.5 align-top">
-                        <div className="font-medium text-[#111827]">{yc.tenNguoiMuon}</div>
-                        <div className="font-mono text-[11px] text-[#6B7280]">{yc.maNguoiMuon}</div>
-                      </td>
-                      <td className="border border-[#E5E7EB] px-3 py-2.5 align-top text-[#374151]">
-                        <ul className="space-y-0.5">
-                          {(yc.tomTatThietBi || []).map((line) => (
-                            <li key={line}>{line}</li>
-                          ))}
-                        </ul>
-                      </td>
-                      <td className="tabular-nums border border-[#E5E7EB] px-3 py-2.5 align-top whitespace-nowrap">
-                        <div className="text-[#6B7280]">Cũ: {formatDateTimeVN(yc.hanTraCu)}</div>
-                        <div className="font-semibold text-[#0369A1]">
-                          Mới: {formatDateTimeVN(yc.hanTraDeXuat)}
-                        </div>
-                      </td>
-                      <td className="max-w-xs border border-[#E5E7EB] px-3 py-2.5 align-top text-[#374151]">
-                        {yc.lyDoGiaHan}
                       </td>
                     </tr>
                   ))}
@@ -1313,62 +1280,34 @@ export default function LoanManagementPage() {
             Không tìm thấy phiếu mượn nào phù hợp với điều kiện lọc.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse border border-[#E5E7EB] text-left text-xs">
+          <div className="loan-list">
+            <table className="loan-table w-full border-collapse text-left text-xs">
               <thead className="bg-[#F8FAFC] text-[#374151]">
                 <tr>
-                  <th className="w-11 border border-[#E5E7EB] px-2 py-2.5 text-center font-semibold">
-                    STT
-                  </th>
-                  <th className="border border-[#E5E7EB] px-2.5 py-2.5 text-center font-semibold whitespace-nowrap">
-                    Hành động
-                  </th>
-                  <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold whitespace-nowrap">
-                    Mã phiếu mượn
-                  </th>
-                  <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold whitespace-nowrap">
-                    Người mượn
-                  </th>
-                  <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold whitespace-nowrap">
-                    Số lượng &amp; Thiết bị
-                  </th>
-                  <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold whitespace-nowrap">
-                    Ngày mượn
-                  </th>
-                  <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold whitespace-nowrap">
-                    Ngày trả
-                  </th>
-                  <th className="border border-[#E5E7EB] px-2.5 py-2.5 text-center font-semibold whitespace-nowrap">
-                    Tình trạng
-                  </th>
-                  <th className="border border-[#E5E7EB] px-3 py-2.5 font-semibold whitespace-nowrap">
-                    Ghi chú / Mục đích
-                  </th>
+                  <th>Phiếu / Người mượn</th>
+                  <th>Thiết bị</th>
+                  <th>Thời gian</th>
+                  <th className="text-center">Trạng thái</th>
+                  <th>Mục đích / Ghi chú</th>
+                  <th>Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 {groupedLoanSections
-                  ? (() => {
-                      let runningIdx = 0;
-                      return groupedLoanSections.map(([dayKey, dayLoans]) => (
-                        <Fragment key={`grp-${dayKey}`}>
-                          <tr className="bg-[#F3F4F6]">
-                            <td
-                              colSpan={9}
-                              className="tabular-nums border border-[#E5E7EB] border-l-[3px] border-l-[#C8102E] px-3 py-1.5 text-[11.5px] font-semibold text-[#111827]"
-                            >
-                              {formatDayGroupHeader(dayKey)} — {dayLoans.length} phiếu
-                            </td>
-                          </tr>
-                          {dayLoans.map((loan) => {
-                            const rowIdx = runningIdx;
-                            runningIdx += 1;
-                            return renderLoanRow(loan, rowIdx);
-                          })}
-                        </Fragment>
-                      ));
-                    })()
-                  : visibleLoans.map((loan, idx) => renderLoanRow(loan, idx))}
+                  ? groupedLoanSections.map(([dayKey, dayLoans]) => (
+                    <Fragment key={`grp-${dayKey}`}>
+                      <tr className="bg-[#F3F4F6]">
+                        <td
+                          colSpan={6}
+                          className="tabular-nums border border-[#E5E7EB] border-l-[3px] border-l-[#C8102E] px-3 py-1.5 text-xs font-semibold text-[#111827]"
+                        >
+                          {formatDayGroupHeader(dayKey)} — {dayLoans.length} phiếu
+                        </td>
+                      </tr>
+                      {dayLoans.map(renderLoanRow)}
+                    </Fragment>
+                  ))
+                  : visibleLoans.map(renderLoanRow)}
               </tbody>
             </table>
           </div>
@@ -1397,13 +1336,14 @@ export default function LoanManagementPage() {
       {detailTarget && (
         <ModalShell
           title={`Chi tiết phiếu mượn ${detailTarget.maPhieu}`}
+          subtitle={`Ngày tạo: ${formatDateTimeVN(detailTarget.ngayTao)}`}
           onClose={() => setDetailTarget(null)}
-          maxWidth="max-w-2xl"
+          wide
         >
           <div className="space-y-4 p-5 text-xs text-[#374151]">
             <div className="grid grid-cols-1 gap-3 rounded border border-[#E5E7EB] bg-[#F8FAFC] p-3.5 sm:grid-cols-2">
               <div>
-                <div className="text-[11px] text-[#6B7280]">Người mượn</div>
+                <div className="text-[12px] text-[#6B7280]">Người mượn</div>
                 <div className="mt-0.5 font-semibold text-[#111827]">
                   {detailTarget.tenNguoiMuon}{' '}
                   <span className="font-mono font-normal text-[#6B7280]">
@@ -1412,24 +1352,24 @@ export default function LoanManagementPage() {
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-[#6B7280]">Tình trạng</div>
+                <div className="text-[12px] text-[#6B7280]">Tình trạng</div>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                  <StatusBadge status={detailTarget.trangThaiPhieu} />
+                  <StatusBadge status={loanDisplayStatus(detailTarget)} />
                   {detailTarget.quaHan && (
-                    <span className="inline-flex items-center rounded-full bg-[#FEE2E2] px-2 py-0.5 text-[11px] font-medium text-[#DC2626]">
+                    <span className="inline-flex items-center rounded-full bg-[#FEE2E2] px-2 py-0.5 text-[12px] font-medium text-[#DC2626]">
                       Quá hạn
                     </span>
                   )}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-[#6B7280]">Ngày mượn dự kiến</div>
+                <div className="text-[12px] text-[#6B7280]">Ngày mượn dự kiến</div>
                 <div className="tabular-nums mt-0.5 font-medium text-[#111827]">
                   {formatDateTimeVN(detailTarget.ngayMuonDuKien)}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-[#6B7280]">Hạn trả</div>
+                <div className="text-[12px] text-[#6B7280]">Hạn trả</div>
                 <div
                   className={`tabular-nums mt-0.5 font-medium ${
                     detailTarget.quaHan ? 'text-[#DC2626]' : 'text-[#111827]'
@@ -1439,12 +1379,23 @@ export default function LoanManagementPage() {
                 </div>
               </div>
               <div className="sm:col-span-2">
-                <div className="text-[11px] text-[#6B7280]">Mục đích sử dụng</div>
+                <div className="text-[12px] text-[#6B7280]">Mục đích sử dụng</div>
                 <div className="mt-0.5 text-[#111827]">{detailTarget.mucDichSuDung || '—'}</div>
               </div>
+              {detailPickup.awaiting && (
+                <div className="sm:col-span-2">
+                  <span className="text-[#5C6370]">Hạn nhận máy </span>
+                  <strong>{formatDateTimeVN(detailTarget.hanNhanMay ?? detailTarget.hanTra)}</strong>
+                  {detailPickup.expired ? (
+                    <p className="text-[#B45309]">Đã hết hạn nhận máy. Người mượn cần đăng ký lại.</p>
+                  ) : detailPickup.early && detailTarget.trangThaiPhieu === 'DaDuyet' && (
+                    <p className="text-[#5C6370]">Chưa đến giờ giao. Bạn có thể giao máy từ giờ hẹn nhận.</p>
+                  )}
+                </div>
+              )}
               {detailTarget.lyDoTuChoiHuy && (
                 <div className="sm:col-span-2">
-                  <div className="text-[11px] text-[#DC2626]">Lý do từ chối / hủy</div>
+                  <div className="text-[12px] text-[#DC2626]">Lý do từ chối / hủy</div>
                   <div className="mt-0.5 font-medium text-[#DC2626]">
                     {detailTarget.lyDoTuChoiHuy}
                   </div>
@@ -1467,7 +1418,7 @@ export default function LoanManagementPage() {
                         Mẫu thiết bị
                       </th>
                       <th className="border border-[#E5E7EB] px-3 py-2 font-semibold">
-                        Mã QR / Cá thể
+                        Mã QR / Thiết bị
                       </th>
                       <th className="border border-[#E5E7EB] px-3 py-2 font-semibold">
                         Tình trạng trả
@@ -1484,12 +1435,12 @@ export default function LoanManagementPage() {
                           {ct.tenMauTb}
                         </td>
                         <td className="border border-[#E5E7EB] px-3 py-2 font-mono text-[#4B5563]">
-                          {ct.maQr || 'Chưa gán cá thể'}
+                          {ct.maQr || 'Chưa chọn thiết bị'}
                         </td>
                         <td className="border border-[#E5E7EB] px-3 py-2">
                           {ct.ngayTraThucTe
                             ? RETURN_CONDITION_LABELS[ct.tinhTrangKhiTra] || ct.tinhTrangKhiTra
-                            : 'Chưa trả'}
+                            : detailTarget.ngayGiaoThucTe ? 'Chưa trả' : 'Chưa giao'}
                         </td>
                       </tr>
                     ))}
@@ -1500,7 +1451,7 @@ export default function LoanManagementPage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#E5E7EB] px-5 py-3">
-            {canAct && detailTarget.trangThaiPhieu === 'ChoDuyet' && (
+            {canAct && !detailPickup.expired && detailTarget.trangThaiPhieu === 'ChoDuyet' && (
               <>
                 <button
                   type="button"
@@ -1530,7 +1481,7 @@ export default function LoanManagementPage() {
                 </button>
               </>
             )}
-            {canAct && detailTarget.trangThaiPhieu === 'DaDuyet' && (
+            {canAct && !detailPickup.expired && !detailPickup.early && detailTarget.trangThaiPhieu === 'DaDuyet' && (
               <button
                 type="button"
                 onClick={() => {
@@ -1541,7 +1492,7 @@ export default function LoanManagementPage() {
                 className="inline-flex items-center gap-1 rounded bg-[#262A30] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E2228]"
               >
                 <PackageCheck className="h-3.5 w-3.5" />
-                Xuất kho QR
+                Giao máy
               </button>
             )}
             {canAct &&
@@ -1680,16 +1631,14 @@ export default function LoanManagementPage() {
       {/* Modal 3: Handover QR (U11 — Xử lý 2 ACID) */}
       {handoverTarget && (
         <ModalShell
-          title={`Xuất kho bàn giao QR — ${handoverTarget.maPhieu}`}
+          title={`Giao thiết bị — ${handoverTarget.maPhieu}`}
           onClose={() => setHandoverTarget(null)}
           wide
         >
           <form onSubmit={confirmHandover}>
             <div className="max-h-[65vh] space-y-3 overflow-y-auto p-5 text-xs">
               <p className="text-slate-600">
-                Quét hoặc chọn đúng từng cá thể đang <strong>Sẵn sàng</strong> khớp với mẫu thiết bị
-                đã duyệt. Nếu có bất kỳ thiết bị nào sai mẫu hoặc không khả dụng, toàn bộ phiếu sẽ
-                được hủy thao tác để tránh xuất trùng.
+                Quét mã QR, nhập số sê-ri hoặc chọn thiết bị có sẵn cho từng dòng. Kiểm tra đúng mẫu trước khi giao.
               </p>
 
               {(handoverTarget.chiTiets || []).map((ct, idx) => {
@@ -1708,7 +1657,7 @@ export default function LoanManagementPage() {
                     </div>
                     <div className="space-y-1.5 sm:col-span-4">
                       <label className="block font-semibold text-slate-700">
-                        Mã QR / Serial *
+                        Mã QR / Số sê-ri *
                       </label>
                       <input
                         type="text"
@@ -1734,7 +1683,7 @@ export default function LoanManagementPage() {
                           }}
                           className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-slate-600"
                         >
-                          <option value="">Chọn nhanh cá thể Sẵn sàng...</option>
+                          <option value="">Chọn thiết bị có sẵn...</option>
                           {suggestions.map((u) => (
                             <option key={u.id} value={u.maQr}>
                               {u.maQr} ({u.soSerial})
@@ -1804,8 +1753,8 @@ export default function LoanManagementPage() {
               {returnTarget.quaHan && (
                 <div className="rounded border border-rose-200 bg-rose-50 p-3 text-rose-800">
                   <strong>Cảnh báo quá hạn:</strong> Phiếu này đã vượt hạn trả (
-                  {formatDateTimeVN(returnTarget.hanTra)}). Khi xác nhận trả, hệ thống sẽ tự lập
-                  biên bản phạt trễ hạn Snapshot theo đơn giá hiện hành.
+                  {formatDateTimeVN(returnTarget.hanTra)}). Hệ thống chỉ tính phạt trễ cho
+                  thiết bị chưa có khoản phạt trễ riêng hoặc chung cho cả phiếu.
                 </div>
               )}
 
@@ -2051,11 +2000,11 @@ export default function LoanManagementPage() {
                               <span className="font-mono font-bold text-[#2E333A]">
                                 {vp.maViPham}
                               </span>
-                              <span className="rounded-sm bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                              <span className="rounded-sm bg-slate-200 px-2 py-0.5 text-[12px] font-semibold text-slate-700">
                                 {VIOLATION_TYPE_LABELS[vp.loaiViPham] || vp.loaiViPham}
                               </span>
                               <span
-                                className={`rounded-sm px-2 py-0.5 text-[11px] font-semibold ${
+                                className={`rounded-sm px-2 py-0.5 text-[12px] font-semibold ${
                                   vp.daThanhToan
                                     ? 'bg-emerald-100 text-emerald-800'
                                     : 'bg-rose-100 text-rose-800'
@@ -2080,7 +2029,7 @@ export default function LoanManagementPage() {
                               </strong>
                             </div>
                             {vp.daThanhToan && (
-                              <div className="text-[11px] text-emerald-700">
+                              <div className="text-[12px] text-emerald-700">
                                 Thu bởi: {vp.tenNvThu || '—'} ·{' '}
                                 {formatDateTimeVN(vp.ngayThanhToan)}
                               </div>
@@ -2140,7 +2089,7 @@ export default function LoanManagementPage() {
                       </div>
                       <div>
                         <label className="mb-1 block font-semibold text-slate-700">
-                          Cá thể thiết bị (chỉ trong phiếu này)
+                          Thiết bị trong phiếu
                         </label>
                         <select
                           value={vpForm.chiTietPmId}
@@ -2234,7 +2183,7 @@ export default function LoanManagementPage() {
 
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2.5">
                       <div className="text-slate-600">
-                        Dự kiến tổng phạt Snapshot:{' '}
+                        Tổng tiền phạt dự kiến:{' '}
                         <strong className="text-sm text-[#C8102E]">
                           {formatCurrencyVND(
                             Number(vpForm.soNgayTre || 0) *

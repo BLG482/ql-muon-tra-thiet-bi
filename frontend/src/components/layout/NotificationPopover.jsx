@@ -44,6 +44,10 @@ export default function NotificationPopover({ open, onToggle, onClose, isBorrowe
 
   useEffect(() => {
     fetchNotifications({ showSpinner: false });
+    const timer = setInterval(() => {
+      if (!document.hidden) fetchNotifications();
+    }, 60000);
+    return () => clearInterval(timer);
   }, [fetchNotifications, location.pathname]);
 
   useEffect(() => {

@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+@theme {
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+}
+
 :root {
   color-scheme: light;
   --canvas: #ffffff;
@@ -62,5 +67,135 @@
 @media (prefers-reduced-motion: reduce) {
   .modal-panel {
     animation: none;
+  }
+}
+
+/* Adapt to the space left by the sidebar. */
+.loan-list {
+  container-type: inline-size;
+}
+
+.loan-table th,
+.loan-table .loan-row > td {
+  padding: 0.625rem;
+  border: 1px solid var(--line-subtle);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.loan-table th {
+  font-weight: 600;
+}
+
+.loan-dates {
+  white-space: nowrap;
+}
+
+.loan-table th:first-child {
+  min-width: 10rem;
+}
+
+.extension-reason {
+  display: none;
+}
+
+.loan-table .loan-actions {
+  width: 13rem;
+}
+
+@container (max-width: 979px) {
+  .loan-list table,
+  .loan-list tbody {
+    display: block;
+  }
+
+  .loan-list thead {
+    display: none;
+  }
+
+  .loan-list tbody {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .loan-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.25rem;
+    background: white;
+  }
+
+  .loan-list .loan-row > td {
+    grid-column: 1 / -1;
+    border: 0;
+    padding: 0;
+  }
+
+  .extension-reason {
+    display: inline;
+  }
+
+  .loan-list .loan-row .loan-borrower {
+    grid-column: 1;
+  }
+
+  .loan-list .loan-row .loan-status {
+    grid-area: 1 / 2;
+  }
+
+  .loan-row .loan-note:empty {
+    display: none;
+  }
+
+  .loan-list .loan-row .loan-actions {
+    width: auto;
+    border-top: 1px solid var(--line-subtle);
+    padding-top: 0.625rem;
+  }
+
+  .loan-actions button {
+    min-height: 2.25rem;
+  }
+}
+
+@media (width < 40rem) {
+  .catalog-table thead {
+    display: none;
+  }
+
+  .catalog-table,
+  .catalog-table tbody {
+    display: block;
+  }
+
+  .catalog-table tr {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    padding: 0.75rem;
+    gap: 0.5rem;
+  }
+
+  .catalog-table td {
+    padding: 0;
+  }
+
+  .catalog-table td:first-child {
+    grid-column: 1 / -1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .catalog-table td:nth-child(3)::before {
+    content: "Kho: ";
+  }
+
+  .catalog-table button {
+    min-height: 2.25rem;
+    min-width: 2.25rem;
+    justify-content: center;
   }
 }

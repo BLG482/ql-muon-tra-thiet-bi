@@ -150,6 +150,7 @@ class StaffLoanFlowTests {
                 .andExpect(jsonPath("$.data.length()").value(2));
 
         // Sai mẫu thiết bị (QR laptop cho dòng máy chiếu) -> 400 rollback
+        jdbcTemplate.update("UPDATE PHIEU_MUON SET ngay_muon_du_kien = NOW() WHERE id = ?", id2);
         mockMvc.perform(post("/api/phieu-muon/" + id2 + "/ban-giao")
                         .header("Authorization", "Bearer " + staffToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -229,6 +230,7 @@ class StaffLoanFlowTests {
         mockMvc.perform(post("/api/phieu-muon/" + id + "/duyet")
                         .header("Authorization", "Bearer " + staffToken))
                 .andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE PHIEU_MUON SET ngay_muon_du_kien = NOW() WHERE id = ?", id);
         mockMvc.perform(post("/api/phieu-muon/" + id + "/ban-giao")
                         .header("Authorization", "Bearer " + staffToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -277,6 +279,7 @@ class StaffLoanFlowTests {
         mockMvc.perform(post("/api/phieu-muon/" + idB + "/duyet").header("Authorization", "Bearer " + staffToken))
                 .andExpect(status().isOk());
 
+        jdbcTemplate.update("UPDATE PHIEU_MUON SET ngay_muon_du_kien = NOW() WHERE id IN (?, ?)", idA, idB);
         ExecutorService pool = Executors.newFixedThreadPool(2);
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
@@ -332,6 +335,7 @@ class StaffLoanFlowTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.trangThaiPhieu").value("DaDuyet"));
 
+        jdbcTemplate.update("UPDATE PHIEU_MUON SET ngay_muon_du_kien = NOW() WHERE id = ?", id);
         mockMvc.perform(post("/api/phieu-muon/" + id + "/ban-giao")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -363,8 +367,8 @@ class StaffLoanFlowTests {
     }
 
     private JsonNode createLoan(String token, int mauTbId, int qty, int plusStartDays, int plusEndDays) throws Exception {
-        LocalDateTime start = LocalDateTime.now().plusDays(plusStartDays).withMinute(0).withSecond(0).withNano(0);
-        LocalDateTime end = LocalDateTime.now().plusDays(plusEndDays).withMinute(0).withSecond(0).withNano(0);
+        LocalDateTime start = LocalDateTime.now().plusDays(plusStartDays).withHour(9).withMinute(0).withSecond(0).withNano(0);
+        LocalDateTime end = LocalDateTime.now().plusDays(plusEndDays).withHour(9).withMinute(0).withSecond(0).withNano(0);
         String body = String.format(
                 "{\"ngayMuonDuKien\":\"%s\",\"hanTra\":\"%s\",\"mucDichSuDung\":\"Kiểm thử T03\",\"items\":[{\"mauTbId\":%d,\"soLuong\":%d}]}",
                 start.format(ISO), end.format(ISO), mauTbId, qty);

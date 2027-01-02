@@ -20,7 +20,7 @@ export default function ModalShell({ title, subtitle, onClose, wide = false, chi
       aria-modal="true"
     >
       <div
-        className={`modal-panel w-full overflow-hidden rounded border border-[#D8DCE3] bg-white shadow-xl ${
+        className={`modal-panel max-h-[calc(100dvh-2rem)] w-full overflow-y-auto overscroll-contain rounded border border-[#D8DCE3] bg-white shadow-xl ${
           wide ? 'max-w-2xl' : 'max-w-md'
         }`}
       >

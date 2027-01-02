@@ -16,6 +16,8 @@ public interface YeuCauGiaHanRepository extends JpaRepository<YeuCauGiaHan, Long
 
     boolean existsByPhieuMuonIdAndTrangThai(Long phieuMuonId, TrangThaiGiaHan trangThai);
 
+    List<YeuCauGiaHan> findByPhieuMuonIdAndTrangThai(Long phieuMuonId, TrangThaiGiaHan trangThai);
+
     long countByPhieuMuonIdAndTrangThai(Long phieuMuonId, TrangThaiGiaHan trangThai);
 
     @Query("SELECT yc FROM YeuCauGiaHan yc " +

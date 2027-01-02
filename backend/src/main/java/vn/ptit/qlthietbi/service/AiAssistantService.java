@@ -29,18 +29,18 @@ import vn.ptit.qlthietbi.entity.NguoiDung;
 import vn.ptit.qlthietbi.entity.TaiKhoan;
 import vn.ptit.qlthietbi.repository.CauHinhHeThongRepository;
 import vn.ptit.qlthietbi.repository.ChinhSachMuonRepository;
+import vn.ptit.qlthietbi.repository.ChiTietPhieuMuonRepository;
+import vn.ptit.qlthietbi.repository.PhieuMuonRepository;
+import vn.ptit.qlthietbi.repository.PhieuViPhamRepository;
 import vn.ptit.qlthietbi.repository.TaiKhoanRepository;
 
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.text.Normalizer;
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -49,7 +49,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -62,9 +61,10 @@ public class AiAssistantService {
     private static final Logger log = LoggerFactory.getLogger(AiAssistantService.class);
     private static final DateTimeFormatter DT_SHORT = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");
     private static final DateTimeFormatter ISO_DT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
-    private static final Pattern PATTERN_DAYS = Pattern.compile("(\\d{1,2})\\s*ngay");
-    private static final Pattern PATTERN_WEEKDAY = Pattern.compile("(?:thu\\s*([2-7])|\\bt([2-7])\\b)");
 
+    private final ChiTietPhieuMuonRepository details;
+    private final PhieuMuonRepository loans;
+    private final PhieuViPhamRepository fines;
     private final ThietBiService thietBiService;
     private final DashboardReportService dashboardReportService;
     private final ChinhSachMuonRepository chinhSachMuonRepository;
@@ -76,7 +76,10 @@ public class AiAssistantService {
     private final String geminiModel;
     private final String geminiBaseUrl;
 
-    public AiAssistantService(ThietBiService thietBiService,
+    public AiAssistantService(ChiTietPhieuMuonRepository details,
+                              PhieuMuonRepository loans,
+                              PhieuViPhamRepository fines,
+                              ThietBiService thietBiService,
                               DashboardReportService dashboardReportService,
                               ChinhSachMuonRepository chinhSachMuonRepository,
                               CauHinhHeThongRepository cauHinhHeThongRepository,
@@ -85,6 +88,9 @@ public class AiAssistantService {
                               @Value("${app.ai.gemini-api-key:}") String geminiApiKey,
                               @Value("${app.ai.gemini-model:gemini-2.5-flash}") String geminiModel,
                               @Value("${app.ai.gemini-base-url:https://generativelanguage.googleapis.com/v1beta}") String geminiBaseUrl) {
+        this.details = details;
+        this.loans = loans;
+        this.fines = fines;
         this.thietBiService = thietBiService;
         this.dashboardReportService = dashboardReportService;
         this.chinhSachMuonRepository = chinhSachMuonRepository;
@@ -121,9 +127,29 @@ public class AiAssistantService {
         int maxDays = userPolicy != null ? userPolicy.getSoNgayMuonToiDa() : 7;
 
         Map<String, String> configs = loadPublicConfigs();
-        LocalDateTime[] timeRange = resolveTimeRange(normQ, req.tuNgay(), req.denNgay(), maxDays);
-        LocalDateTime start = timeRange[0];
-        LocalDateTime end = timeRange[1];
+        var now = LocalDateTime.now();
+        var hours = WarehouseHours.parse(configs.get("GIO_MO_CUA_KHO"));
+        String blocked = "";
+        if (userPolicy != null) {
+            long held = details.countActiveHeldByNguoiMuon(nd.getId(), now);
+            maxQuota = (int) Math.max(0, maxQuota - held);
+            if (loans.existsOverdueByNguoiMuon(nd.getId(), now)) {
+                blocked = "Bạn cần trả thiết bị quá hạn trước khi mượn thêm.";
+            } else if (fines.existsByPhieuMuonNguoiMuonIdAndDaThanhToanFalse(nd.getId())) {
+                blocked = "Bạn cần thanh toán tiền phạt trước khi mượn thêm.";
+            } else if (maxQuota == 0) {
+                blocked = "Bạn đã dùng hết hạn mức. Hãy trả thiết bị hoặc hủy phiếu chưa nhận.";
+            }
+        }
+        if (policyQuestion(normQ)) {
+            String answer = policyAnswer(userPolicy, allPolicies, configs);
+            String remaining = userPolicy == null ? "" : " Hạn mức còn lại " + maxQuota + " thiết bị.";
+            return informational(answer + remaining + " " + blocked, userPolicy, configs);
+        }
+        if (!blocked.isEmpty()) return informational(blocked, userPolicy, configs);
+        var timeRange = new BorrowTimeParser(hours, now).resolve(normQ, req.tuNgay(), req.denNgay(), maxDays);
+        LocalDateTime start = timeRange.start();
+        LocalDateTime end = timeRange.end();
 
         List<AvailableMauThietBiResponse> catalog = thietBiService.searchAvailable(null, null, null, start, end);
         Map<Long, AvailableMauThietBiResponse> catalogById = new LinkedHashMap<>();
@@ -131,20 +157,84 @@ public class AiAssistantService {
             catalogById.put(item.id(), item);
         }
 
+        if (req.mauTbTruoc() != null && !req.mauTbTruoc().isEmpty()
+                && !containsAny(normQ, "laptop", "may chieu", "may anh", "kit", "micro", "may tinh", "camera", "dell", "epson", "sony")) {
+            return followUp(req.mauTbTruoc(), normQ, catalogById, start, end, maxQuota, userPolicy, configs);
+        }
         if (isGeminiEnabled()) {
             try {
-                AiBorrowAssistResponse geminiRes = callGeminiBorrow(
-                        question, loai, userPolicy, allPolicies, configs, catalog, catalogById, start, end, maxQuota);
-                if (geminiRes != null) {
-                    return geminiRes;
-                }
+                var result = callGeminiBorrow(question, loai, userPolicy, allPolicies, configs,
+                        catalog, catalogById, start, end, maxQuota);
+                if (result != null) return result;
             } catch (Exception ex) {
-                log.warn("Gemini borrow assist failed, falling back to local engine: {}", ex.getMessage());
+                log.warn("Gemini borrow assist failed: {}", ex.getClass().getSimpleName());
             }
         }
+        return buildLocalBorrowResponse(normQ, userPolicy, configs, catalog, start, end, maxQuota);
+    }
 
-        return buildLocalBorrowResponse(
-                question, normQ, loai, userPolicy, allPolicies, configs, catalog, start, end, maxQuota);
+    private AiBorrowAssistResponse followUp(List<AiBorrowAssistRequest.PreviousItem> previous, String q,
+                                           Map<Long, AvailableMauThietBiResponse> catalog, LocalDateTime start,
+                                           LocalDateTime end, int quota, ChinhSachMuon policy, Map<String, String> configs) {
+        var suggestions = new ArrayList<AiSuggestedItem>();
+        var count = QUANTITY.matcher(q);
+        int requested = previous.size() == 1 && count.find() ? Integer.parseInt(count.group(1)) : -1;
+        var seen = new java.util.HashSet<Long>();
+        for (var old : previous) {
+            var model = catalog.get(old.mauTbId());
+            if (model == null || !seen.add(model.id())) continue;
+            int qty = requested < 0 ? old.soLuong() : requested;
+            if (qty <= 0 || qty > model.soLuongKhaDung() || qty > quota) {
+                return informational("Không đủ máy hoặc hạn mức cho yêu cầu mới. Bạn hãy giảm số lượng hoặc đổi giờ.", policy, configs);
+            }
+            quota -= qty;
+            suggestions.add(new AiSuggestedItem(model.id(), model.maMauTb(), model.tenMauTb(),
+                    model.tenDanhMuc(), qty, model.soLuongKhaDung(), "Đã kiểm tra lại mẫu bạn vừa hỏi"));
+        }
+        if (suggestions.isEmpty()) return informational("Bạn hãy chọn lại mẫu thiết bị.", policy, configs);
+        return new AiBorrowAssistResponse("Khung giờ mới từ " + start.format(DT_SHORT) + " đến " + end.format(DT_SHORT) + ".",
+                suggestions, "", start, end, buildPolicyNotes(policy, configs), "Trợ lý nội bộ", false);
+    }
+
+    private String policyAnswer(ChinhSachMuon userPolicy, List<ChinhSachMuon> allPolicies, Map<String, String> configs) {
+        StringBuilder sb = new StringBuilder();
+        if (userPolicy != null) {
+            sb.append(String.format(
+                    "Với đối tượng %s: bạn được mượn tối đa %d thiết bị cùng lúc, thời hạn tối đa %d ngày/lượt, gia hạn tối đa %d lần (+%d ngày/lần) và mức phạt trả trễ là %s/ngày.",
+                    labelBorrowerType(userPolicy.getLoaiNguoiMuon()),
+                    userPolicy.getSoTbToiDa(),
+                    userPolicy.getSoNgayMuonToiDa(),
+                    userPolicy.getSoLanGiaHanToiDa(),
+                    userPolicy.getSoNgayGiaHanToiDa(),
+                    formatVnd(userPolicy.getDonGiaPhatTre())
+            ));
+        } else {
+            sb.append("Chính sách mượn hiện hành tại PTIT: ");
+            List<String> parts = new ArrayList<>();
+            for (ChinhSachMuon p : allPolicies) {
+                parts.add(String.format("%s tối đa %d máy/%d ngày (phạt %s/ngày)",
+                        labelBorrowerType(p.getLoaiNguoiMuon()),
+                        p.getSoTbToiDa(),
+                        p.getSoNgayMuonToiDa(),
+                        formatVnd(p.getDonGiaPhatTre())));
+            }
+            sb.append(String.join("; ", parts)).append(".");
+        }
+        sb.append(String.format(" Kho thiết bị mở cửa %s", configs.getOrDefault("GIO_MO_CUA_KHO", "07:30-17:00")));
+        sb.append(String.format(" và nhắc hạn trả trước %s giờ.", configs.getOrDefault("GIO_NHAC_HAN_TRUOC", "24")));
+        sb.append(String.format(" Tỷ lệ đền bù hư hỏng nặng hiện là %s%% nguyên giá.", configs.getOrDefault("TY_LE_DEN_BU_HONG_NANG", "50")));
+        return sb.toString();
+    }
+
+    private AiBorrowAssistResponse informational(String message, ChinhSachMuon policy, Map<String, String> configs) {
+        return new AiBorrowAssistResponse(message.trim(), List.of(), "", null, null,
+                buildPolicyNotes(policy, configs), "Trợ lý nội bộ", false);
+    }
+
+    private boolean policyQuestion(String q) {
+        return containsAny(q, "han muc", "toi da", "may may", "bao nhieu may", "may ngay",
+                "bao nhieu ngay", "phat", "tre han", "qua han", "gia han", "gio mo", "mo cua",
+                "dong cua", "den bu", "quy dinh", "chinh sach", "noi quy", "con duoc muon", "con no");
     }
 
     @Transactional(readOnly = true)
@@ -158,7 +248,7 @@ public class AiAssistantService {
                     return geminiRes;
                 }
             } catch (Exception ex) {
-                log.warn("Gemini KPI analysis failed, falling back to local engine: {}", ex.getMessage());
+                log.warn("Gemini KPI analysis failed: {}", ex.getClass().getSimpleName());
             }
         }
 
@@ -212,7 +302,7 @@ public class AiAssistantService {
         String prompt = """
                 Bạn là Trợ lý AI của Hệ thống Quản lý Mượn/Trả Thiết bị PTIT.
                 Chỉ sử dụng dữ liệu thật dưới đây, không bịa thiết bị không có trong danh sách.
-                Khung giờ kiểm tra mặc định: %s đến %s.
+                Khung giờ kiểm tra cố định, không tự thay đổi: %s đến %s.
                 Vai trò đối tượng người hỏi: %s (hạn mức tối đa %d máy).
                 Danh sách mẫu thiết bị và tồn kho khả dụng:
                 %s
@@ -223,14 +313,13 @@ public class AiAssistantService {
 
                 Hãy trả về ĐÚNG một đối tượng JSON theo schema:
                 {
-                  "traLoi": "câu trả lời tiếng Việt ngắn gọn, rõ ràng, thân thiện (tối đa 4-5 câu)",
                   "goiYThietBi": [
                     { "mauTbId": <long>, "soLuongDeXuat": <int >= 1>, "lyDo": "lý do ngắn gọn" }
                   ],
-                  "mucDichDeXuat": "câu mục đích sử dụng ngắn gọn chuẩn học thuật (hoặc chuỗi rỗng nếu chỉ hỏi quy định)",
-                  "ghiChuChinhSach": ["ghi chú 1", "ghi chú 2"]
+                  "mucDichDeXuat": "câu mục đích sử dụng ngắn gọn chuẩn học thuật (hoặc chuỗi rỗng nếu chỉ hỏi quy định)"
                 }
                 Quy tắc:
+                - Nếu kho không có loại máy được yêu cầu, trả về mảng rỗng. Không thay thế bằng thiết bị khác loại.
                 - Chỉ đề xuất mẫu có soLuongKhaDung > 0 và tổng soLuongDeXuat <= %d.
                 - Nếu người dùng chỉ hỏi chính sách/quy định, để goiYThietBi là mảng rỗng [].
                 """.formatted(
@@ -248,19 +337,20 @@ public class AiAssistantService {
         JsonNode root = invokeGeminiJson(prompt);
         if (root == null) return null;
 
-        String traLoi = root.path("traLoi").asText("").trim();
-        if (traLoi.isEmpty()) return null;
 
         List<AiSuggestedItem> suggestions = new ArrayList<>();
         int usedQuota = 0;
         JsonNode arr = root.path("goiYThietBi");
+        Set<Long> seen = new java.util.HashSet<>();
+        var quantity = QUANTITY.matcher(normalize(question));
         if (arr.isArray()) {
             for (JsonNode n : arr) {
                 if (usedQuota >= maxQuota) break;
                 long id = n.path("mauTbId").asLong(-1);
                 AvailableMauThietBiResponse real = catalogById.get(id);
-                if (real == null || real.soLuongKhaDung() <= 0) continue;
-                int reqQty = Math.max(1, n.path("soLuongDeXuat").asInt(1));
+                if (real == null || real.soLuongKhaDung() <= 0 || !seen.add(id)) continue;
+                int reqQty = arr.size() == 1 && quantity.find()
+                        ? Integer.parseInt(quantity.group(1)) : Math.max(1, n.path("soLuongDeXuat").asInt(1));
                 int allowed = (int) Math.min(Math.min(reqQty, real.soLuongKhaDung()), maxQuota - usedQuota);
                 if (allowed <= 0) continue;
                 usedQuota += allowed;
@@ -276,11 +366,14 @@ public class AiAssistantService {
             }
         }
 
-        List<String> notes = readStringList(root.path("ghiChuChinhSach"));
-        if (notes.isEmpty()) {
-            notes = buildPolicyNotes(userPolicy, configs);
-        }
+        if (suggestions.isEmpty()) return null;
+        List<String> notes = buildPolicyNotes(userPolicy, configs);
 
+
+        String traLoi = "Đã kiểm tra kho từ " + start.format(DT_SHORT) + " đến " + end.format(DT_SHORT) + ".";
+        if (usedQuota < requestedQuantity(normalize(question))) {
+            traLoi += " Số lượng đề xuất thấp hơn yêu cầu do tồn kho hoặc hạn mức.";
+        }
         String mucDich = root.path("mucDichDeXuat").asText("").trim();
         return new AiBorrowAssistResponse(
                 traLoi,
@@ -313,7 +406,8 @@ public class AiAssistantService {
                   "canhBaoRuiRo": ["2-4 gạch đầu dòng rủi ro thực tế từ dữ liệu (quá hạn, vi phạm chưa thu, máy hỏng/bảo trì, danh mục thiếu hụt)"],
                   "deXuatHanhDong": ["3-4 khuyến nghị cụ thể, khả thi cho Quản trị viên"]
                 }
-                """.formatted(period, objectMapper.writeValueAsString(kpi));
+                """.formatted(period, objectMapper.writeValueAsString(
+                        objectMapper.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(kpi).without("canhBaoGanDay")));
 
         JsonNode root = invokeGeminiJson(prompt);
         if (root == null) return null;
@@ -333,7 +427,7 @@ public class AiAssistantService {
     }
 
     private JsonNode invokeGeminiJson(String prompt) throws Exception {
-        String url = geminiBaseUrl + "/models/" + geminiModel + ":generateContent?key=" + geminiApiKey;
+        String url = geminiBaseUrl + "/models/" + geminiModel + ":generateContent";
         Map<String, Object> body = Map.of(
                 "contents", List.of(Map.of(
                         "parts", List.of(Map.of("text", prompt))
@@ -346,6 +440,7 @@ public class AiAssistantService {
 
         String raw = restClient.post()
                 .uri(url)
+                .header("x-goog-api-key", geminiApiKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(body)
                 .retrieve()
@@ -379,19 +474,11 @@ public class AiAssistantService {
     // Local Intelligent Vietnamese Fallback Engine (Always-On, Zero External Deps)
     // =========================================================================
 
-    private AiBorrowAssistResponse buildLocalBorrowResponse(String question,
-                                                            String normQ,
-                                                            LoaiNguoiMuon loai,
-                                                            ChinhSachMuon userPolicy,
-                                                            List<ChinhSachMuon> allPolicies,
+    private AiBorrowAssistResponse buildLocalBorrowResponse(String normQ, ChinhSachMuon userPolicy,
                                                             Map<String, String> configs,
                                                             List<AvailableMauThietBiResponse> catalog,
-                                                            LocalDateTime start,
-                                                            LocalDateTime end,
-                                                            int maxQuota) {
-        boolean isPolicyQuestion = containsAny(normQ,
-                "han muc", "toi da", "may may", "bao nhieu may", "may ngay", "bao nhieu ngay",
-                "phat", "tre han", "qua han", "gia han", "gio mo", "mo cua", "den bu", "quy dinh", "chinh sach", "noi quy");
+                                                            LocalDateTime start, LocalDateTime end, int maxQuota) {
+        int quantity = requestedQuantity(normQ);
 
         Set<String> targetCategories = new LinkedHashSet<>();
         Set<String> explicitModelHints = new LinkedHashSet<>();
@@ -405,7 +492,7 @@ public class AiAssistantService {
             targetCategories.add("DM_MC");
             purposeParts.add("trình chiếu thuyết trình / hội thảo");
         }
-        if (containsAny(normQ, "iot", "vi dieu khien", "nhung", "cam bien", "esp32", "esp", "raspberry", "rpi", "stm32", "arduino", "do an", "kit")) {
+        if (containsAny(normQ, "iot", "vi dieu khien", "nhung", "cam bien", "esp32", "esp", "raspberry", "rpi", "stm32", "arduino", "kit")) {
             targetCategories.add("DM_KIT");
             purposeParts.add("thực hành đồ án IoT / vi điều khiển");
         }
@@ -426,61 +513,20 @@ public class AiAssistantService {
         for (AvailableMauThietBiResponse m : catalog) {
             String normName = normalize(m.tenMauTb() + " " + m.hangSanXuat() + " " + m.model() + " " + m.maMauTb());
             if (containsTokenMatch(normQ, "epson") && normName.contains("epson")) explicitModelHints.add(m.maMauTb());
-            if (containsTokenMatch(normQ, "sony") && normQ.contains("chieu") && normName.contains("phz51")) explicitModelHints.add(m.maMauTb());
+            if (containsTokenMatch(normQ, "sony") && containsAny(normQ, "may chieu", "projector", "phz51") && normName.contains("phz51")) explicitModelHints.add(m.maMauTb());
             if (containsTokenMatch(normQ, "dell") && normName.contains("dell")) explicitModelHints.add(m.maMauTb());
             if ((containsTokenMatch(normQ, "thinkpad") || containsTokenMatch(normQ, "lenovo")) && normName.contains("thinkpad")) explicitModelHints.add(m.maMauTb());
             if (containsTokenMatch(normQ, "esp32") && normName.contains("esp32")) explicitModelHints.add(m.maMauTb());
             if ((containsTokenMatch(normQ, "raspberry") || containsTokenMatch(normQ, "rpi")) && normName.contains("raspberry")) explicitModelHints.add(m.maMauTb());
             if (containsTokenMatch(normQ, "stm32") && normName.contains("stm32")) explicitModelHints.add(m.maMauTb());
-            if (containsTokenMatch(normQ, "a6400") && normName.contains("a6400")) explicitModelHints.add(m.maMauTb());
-            if (containsTokenMatch(normQ, "rode") && normName.contains("rode")) explicitModelHints.add(m.maMauTb());
+            if (containsAny(normQ, "may anh", "camera", "a6400") && normName.contains("a6400")) explicitModelHints.add(m.maMauTb());
+            if (containsAny(normQ, "micro", "mic", "rode") && normName.contains("rode")) explicitModelHints.add(m.maMauTb());
             if (containsTokenMatch(normQ, "cisco") && normName.contains("cisco")) explicitModelHints.add(m.maMauTb());
             if (containsTokenMatch(normQ, "rigol") && normName.contains("rigol")) explicitModelHints.add(m.maMauTb());
             if (containsTokenMatch(normQ, "fluke") && normName.contains("fluke")) explicitModelHints.add(m.maMauTb());
         }
 
         List<String> policyNotes = buildPolicyNotes(userPolicy, configs);
-
-        // Pure policy Q&A when no equipment intent is mentioned
-        if (isPolicyQuestion && targetCategories.isEmpty() && explicitModelHints.isEmpty()) {
-            StringBuilder sb = new StringBuilder();
-            if (userPolicy != null) {
-                sb.append(String.format(
-                        "Với đối tượng %s: bạn được mượn tối đa %d thiết bị cùng lúc, thời hạn tối đa %d ngày/lượt, gia hạn tối đa %d lần (+%d ngày/lần) và mức phạt trả trễ là %s/ngày.",
-                        labelBorrowerType(userPolicy.getLoaiNguoiMuon()),
-                        userPolicy.getSoTbToiDa(),
-                        userPolicy.getSoNgayMuonToiDa(),
-                        userPolicy.getSoLanGiaHanToiDa(),
-                        userPolicy.getSoNgayGiaHanToiDa(),
-                        formatVnd(userPolicy.getDonGiaPhatTre())
-                ));
-            } else {
-                sb.append("Chính sách mượn hiện hành tại PTIT: ");
-                List<String> parts = new ArrayList<>();
-                for (ChinhSachMuon p : allPolicies) {
-                    parts.add(String.format("%s tối đa %d máy/%d ngày (phạt %s/ngày)",
-                            labelBorrowerType(p.getLoaiNguoiMuon()),
-                            p.getSoTbToiDa(),
-                            p.getSoNgayMuonToiDa(),
-                            formatVnd(p.getDonGiaPhatTre())));
-                }
-                sb.append(String.join("; ", parts)).append(".");
-            }
-            sb.append(String.format(" Kho thiết bị mở cửa %s", configs.getOrDefault("GIO_MO_CUA_KHO", "07:30-17:00")));
-            sb.append(String.format(" và nhắc hạn trả trước %s giờ.", configs.getOrDefault("GIO_NHAC_HAN_TRUOC", "24")));
-            sb.append(String.format(" Tỷ lệ đền bù hư hỏng nặng hiện là %s%% nguyên giá.", configs.getOrDefault("TY_LE_DEN_BU_HONG_NANG", "50")));
-
-            return new AiBorrowAssistResponse(
-                    sb.toString(),
-                    List.of(),
-                    "",
-                    start,
-                    end,
-                    policyNotes,
-                    "Trợ lý nội bộ (dữ liệu thực từ kho PTIT)",
-                    false
-            );
-        }
 
         // Build real equipment recommendations from matched categories / explicit hints
         List<AiSuggestedItem> suggestions = new ArrayList<>();
@@ -495,13 +541,14 @@ public class AiAssistantService {
                 continue;
             }
             if (usedQuota >= maxQuota) break;
-            usedQuota++;
+            int qty = (int) Math.min(quantity, Math.min(maxQuota - usedQuota, m.soLuongKhaDung()));
+            usedQuota += qty;
             suggestions.add(new AiSuggestedItem(
                     m.id(),
                     m.maMauTb(),
                     m.tenMauTb(),
                     m.tenDanhMuc(),
-                    1,
+                    qty,
                     m.soLuongKhaDung(),
                     "Khớp trực tiếp mẫu bạn nhắc tới (còn " + m.soLuongKhaDung() + "/" + m.tongSoLuong() + " máy)"
             ));
@@ -524,7 +571,8 @@ public class AiAssistantService {
 
                 boolean pickedInCat = suggestions.stream()
                         .anyMatch(s -> mapCategoryToCode(s.tenDanhMuc()).equals(catName));
-                if (pickedInCat && targetCategories.size() > 1) continue;
+                if (pickedInCat || catalog.stream().anyMatch(m -> explicitModelHints.contains(m.maMauTb())
+                        && mapCategoryToCode(m.tenDanhMuc()).equals(catName))) continue;
 
                 for (AvailableMauThietBiResponse m : inCat) {
                     if (alreadyAddedCodes.contains(m.maMauTb())) continue;
@@ -533,44 +581,26 @@ public class AiAssistantService {
                         continue;
                     }
                     if (usedQuota >= maxQuota) break;
-                    usedQuota++;
+                    int qty = (int) Math.min(quantity, Math.min(maxQuota - usedQuota, m.soLuongKhaDung()));
+                    usedQuota += qty;
                     alreadyAddedCodes.add(m.maMauTb());
                     suggestions.add(new AiSuggestedItem(
                             m.id(),
                             m.maMauTb(),
                             m.tenMauTb(),
                             m.tenDanhMuc(),
-                            1,
+                            qty,
                             m.soLuongKhaDung(),
                             "Còn " + m.soLuongKhaDung() + "/" + m.tongSoLuong() + " máy khả dụng tại " +
                                     (m.phongKhos() != null && !m.phongKhos().isEmpty() ? String.join(", ", m.phongKhos()) : "kho PTIT")
                     ));
-                    // Pick 1 best per category when multiple categories requested, up to 2 when single category
-                    if (targetCategories.size() > 1 || suggestions.size() >= Math.min(2, maxQuota)) {
-                        break;
-                    }
+                    break;
                 }
             }
         }
 
-        // General fallback: recommend top 2 highest-availability models if question was very broad
-        if (suggestions.isEmpty() && targetCategories.isEmpty() && explicitModelHints.isEmpty()) {
-            List<AvailableMauThietBiResponse> topAvail = catalog.stream()
-                    .filter(m -> m.soLuongKhaDung() > 0)
-                    .sorted(Comparator.comparingLong(AvailableMauThietBiResponse::soLuongKhaDung).reversed())
-                    .limit(Math.min(2, maxQuota))
-                    .toList();
-            for (AvailableMauThietBiResponse m : topAvail) {
-                suggestions.add(new AiSuggestedItem(
-                        m.id(),
-                        m.maMauTb(),
-                        m.tenMauTb(),
-                        m.tenDanhMuc(),
-                        1,
-                        m.soLuongKhaDung(),
-                        "Hiện đang dồi dào (" + m.soLuongKhaDung() + "/" + m.tongSoLuong() + " máy sẵn sàng)"
-                ));
-            }
+        if (targetCategories.isEmpty() && explicitModelHints.isEmpty()) {
+            return informational("Mình chưa tìm thấy thiết bị phù hợp. Bạn hãy nêu tên mẫu hoặc loại thiết bị cần mượn.", userPolicy, configs);
         }
 
         StringBuilder reply = new StringBuilder();
@@ -587,17 +617,12 @@ public class AiAssistantService {
         }
 
         if (!outOfStockNotes.isEmpty()) {
-            reply.append(" Lưu ý: ").append(String.join("; ", outOfStockNotes)).append(" — mình đã ưu tiên gợi ý mẫu còn sẵn thay thế.");
+            reply.append(" Lưu ý: ").append(String.join("; ", outOfStockNotes)).append(" — bạn có thể đổi khung giờ hoặc chọn mẫu khác.");
         }
 
-        if (isPolicyQuestion && userPolicy != null) {
-            reply.append(String.format(" Hạn mức %s: tối đa %d máy/%d ngày, phạt trễ %s/ngày.",
-                    labelBorrowerType(userPolicy.getLoaiNguoiMuon()),
-                    userPolicy.getSoTbToiDa(),
-                    userPolicy.getSoNgayMuonToiDa(),
-                    formatVnd(userPolicy.getDonGiaPhatTre())));
+        if (!suggestions.isEmpty() && usedQuota < quantity) {
+            reply.append(" Chỉ có thể đề xuất ").append(usedQuota).append(" trong số ").append(quantity).append(" thiết bị yêu cầu.");
         }
-
         String suggestedPurpose = purposeParts.isEmpty()
                 ? "Phục vụ học tập, thực hành và báo cáo môn học tại PTIT"
                 : "Phục vụ " + String.join(" kết hợp ", purposeParts) + " tại PTIT";
@@ -756,67 +781,11 @@ public class AiAssistantService {
         return notes;
     }
 
-    private LocalDateTime[] resolveTimeRange(String normQ,
-                                             LocalDateTime reqStart,
-                                             LocalDateTime reqEnd,
-                                             int maxDays) {
-        LocalDateTime now = LocalDateTime.now().withMinute(0).withSecond(0).withNano(0);
-        LocalDate baseDate = null;
-        boolean explicitDate = false;
+    private static final Pattern QUANTITY = Pattern.compile("\\b(\\d{1,3})\\s*(?:may|chiec|bo|laptop|kit|micro|cai|camera|thiet bi)\\b");
 
-        if (normQ.contains("ngay mai") || normQ.contains("mai")) {
-            baseDate = LocalDate.now().plusDays(1);
-            explicitDate = true;
-        } else if (normQ.contains("hom nay")) {
-            baseDate = LocalDate.now();
-            explicitDate = true;
-        } else {
-            Matcher wdMatcher = PATTERN_WEEKDAY.matcher(normQ);
-            if (wdMatcher.find()) {
-                String digit = wdMatcher.group(1) != null ? wdMatcher.group(1) : wdMatcher.group(2);
-                int targetIsoDay = Integer.parseInt(digit) - 1; // Thứ 2 -> 1 (MONDAY), Thứ 7 -> 6 (SATURDAY)
-                DayOfWeek dow = DayOfWeek.of(targetIsoDay);
-                baseDate = LocalDate.now().with(TemporalAdjusters.nextOrSame(dow));
-                if (normQ.contains("tuan sau") || !baseDate.isAfter(LocalDate.now())) {
-                    baseDate = LocalDate.now().with(TemporalAdjusters.next(dow));
-                }
-                explicitDate = true;
-            } else if (normQ.contains("tuan sau")) {
-                baseDate = LocalDate.now().with(TemporalAdjusters.next(DayOfWeek.MONDAY));
-                explicitDate = true;
-            }
-        }
-
-        if (explicitDate && baseDate != null) {
-            LocalTime startTime = LocalTime.of(7, 30);
-            LocalTime endTime = LocalTime.of(17, 0);
-            if (normQ.contains("sang")) {
-                startTime = LocalTime.of(7, 30);
-                endTime = LocalTime.of(11, 30);
-            } else if (normQ.contains("chieu")) {
-                startTime = LocalTime.of(13, 0);
-                endTime = LocalTime.of(17, 0);
-            }
-            LocalDateTime start = LocalDateTime.of(baseDate, startTime);
-            LocalDateTime end = LocalDateTime.of(baseDate, endTime);
-
-            Matcher daysMatcher = PATTERN_DAYS.matcher(normQ);
-            if (daysMatcher.find()) {
-                int d = Math.min(Math.max(1, Integer.parseInt(daysMatcher.group(1))), maxDays);
-                end = start.plusDays(d);
-            }
-            if (!start.isAfter(LocalDateTime.now())) {
-                start = now.plusHours(1);
-                if (!end.isAfter(start)) {
-                    end = start.plusHours(4);
-                }
-            }
-            return new LocalDateTime[]{start, end};
-        }
-
-        LocalDateTime start = reqStart != null ? reqStart : now.plusHours(1);
-        LocalDateTime end = reqEnd != null && reqEnd.isAfter(start) ? reqEnd : start.plusDays(Math.min(2, maxDays));
-        return new LocalDateTime[]{start, end};
+    private int requestedQuantity(String q) {
+        var count = QUANTITY.matcher(q);
+        return count.find() ? Math.max(1, Integer.parseInt(count.group(1))) : 1;
     }
 
     private String mapCategoryToCode(String tenDanhMuc) {
@@ -850,13 +819,13 @@ public class AiAssistantService {
 
     private boolean containsAny(String haystack, String... needles) {
         for (String n : needles) {
-            if (haystack.contains(n)) return true;
+            if (containsTokenMatch(haystack, n)) return true;
         }
         return false;
     }
 
     private boolean containsTokenMatch(String haystack, String word) {
-        return haystack.contains(word);
+        return Pattern.compile("\\b" + Pattern.quote(word) + "\\b").matcher(haystack).find();
     }
 
     private String normalize(String input) {

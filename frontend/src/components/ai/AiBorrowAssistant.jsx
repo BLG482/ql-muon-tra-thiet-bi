@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
-  CheckCircle2,
   MessageCircle,
   Minus,
   RotateCcw,
@@ -20,12 +19,13 @@ export default function AiBorrowAssistant({
   isBorrower,
   tuNgay,
   denNgay,
-  onApplySuggestion,
+  onPreview,
 }) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState([]);
+  const lastAnswer = messages.findLast((msg) => msg.data)?.data;
   const endRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -52,20 +52,28 @@ export default function AiBorrowAssistant({
     setLoading(true);
 
     try {
+      const previous = messages.findLast((msg) => msg.data?.goiYThietBi?.length)?.data;
+      const follow = previous && /^(?:đổi|doi|chuyển|chuyen|lấy|lay|còn|con|vậy|vay|thế|the|từ|tu|lúc|luc|sáng|sang|chiều|chieu|ngày|ngay|mai|thứ|thu|trong)(?:\s|$)|^\d/iu.test(q);
       const payload = {
         cauHoi: q,
-        tuNgay: tuNgay ? (tuNgay.length === 16 ? `${tuNgay}:00` : tuNgay) : null,
-        denNgay: denNgay ? (denNgay.length === 16 ? `${denNgay}:00` : denNgay) : null,
+        mauTbTruoc: follow ? previous.goiYThietBi.slice(0, 10).map((item) => ({
+          mauTbId: item.mauTbId, soLuong: item.soLuongDeXuat,
+        })) : [],
+        tuNgay: follow ? previous.tuNgayDeXuat : tuNgay ? (tuNgay.length === 16 ? `${tuNgay}:00` : tuNgay) : null,
+        denNgay: follow ? previous.denNgayDeXuat : denNgay ? (denNgay.length === 16 ? `${denNgay}:00` : denNgay) : null,
       };
       const res = await aiApi.assistBorrow(payload);
       const data = res.data || null;
+      if (follow && data?.goiYThietBi?.length && !data.mucDichDeXuat &&
+          data.goiYThietBi.every((item) => previous.goiYThietBi.some((old) => old.mauTbId === item.mauTbId))) {
+        data.mucDichDeXuat = previous.mucDichDeXuat;
+      }
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
           data,
-          appliedMsg: '',
         },
       ]);
     } catch (err) {
@@ -89,16 +97,6 @@ export default function AiBorrowAssistant({
     sendMessage(input);
   };
 
-  const handleApply = async (msgId, aiData) => {
-    if (!aiData || !onApplySuggestion) return;
-    const summary = await onApplySuggestion(aiData);
-    if (summary) {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === msgId ? { ...m, appliedMsg: summary } : m))
-      );
-    }
-  };
-
   const handleClear = () => {
     if (loading) return;
     setMessages([]);
@@ -108,16 +106,16 @@ export default function AiBorrowAssistant({
 
   if (!open) {
     return (
-      <div className="fixed right-5 bottom-5 z-50">
+      <div className="shrink-0">
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Mở khung chat Trợ lý AI"
-          className="group relative inline-flex items-center gap-2 rounded-full bg-[#C8102E] px-4 py-3 text-xs font-semibold text-white shadow-lg transition hover:-translate-y-0.5 hover:bg-[#A30D25] hover:shadow-xl focus:outline-none focus:ring-2 focus:ring-[#C8102E]/40 focus:ring-offset-2"
+          className="flex min-h-10 items-center gap-2 rounded border border-[#FECDD3] bg-[#FFF1F2] px-3 text-xs font-semibold text-[#C8102E] transition hover:bg-rose-100 lg:min-h-8"
         >
           <span className="relative flex h-5 w-5 items-center justify-center">
             <MessageCircle className="h-5 w-5" />
-            <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#C8102E] bg-emerald-400" />
+            <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" />
           </span>
           <span>Trợ lý AI</span>
         </button>
@@ -141,8 +139,8 @@ export default function AiBorrowAssistant({
             <div className="truncate text-[13px] font-semibold leading-tight">
               Trợ lý AI PTIT
             </div>
-            <div className="truncate text-[10.5px] text-white/85">
-              Gemini AI · Tồn kho thời gian thực
+            <div className="truncate text-[12px] text-white/85">
+              {loading ? 'Đang tra cứu…' : lastAnswer?.nguonPhanTich || 'Tra cứu thiết bị và chính sách'}
             </div>
           </div>
         </div>
@@ -239,7 +237,7 @@ export default function AiBorrowAssistant({
               <div className="min-w-0 flex-1 space-y-2 rounded-2xl rounded-tl-sm border border-[#E5E7EB] bg-white px-3 py-2.5 shadow-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span
-                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-medium ${
                       res.dungGemini
                         ? 'bg-[#DCFCE7] text-[#15803D]'
                         : 'border border-[#D8DCE3] bg-[#F9FAFB] text-[#4B5563]'
@@ -265,18 +263,18 @@ export default function AiBorrowAssistant({
                               × {item.soLuongDeXuat}
                             </span>
                           </div>
-                          <div className="mt-0.5 text-[10.5px] leading-snug text-[#6B7280]">
+                          <div className="mt-0.5 text-[12px] leading-snug text-[#6B7280]">
                             {item.lyDo}
                           </div>
                         </div>
-                        <span className="tabular-nums shrink-0 rounded-full bg-[#DCFCE7] px-2 py-0.5 text-[10px] font-medium text-[#15803D]">
+                        <span className="tabular-nums shrink-0 rounded-full bg-[#DCFCE7] px-2 py-0.5 text-[12px] font-medium text-[#15803D]">
                           Còn {item.soLuongKhaDung}
                         </span>
                       </div>
                     ))}
 
                     {res.mucDichDeXuat && (
-                      <div className="px-0.5 text-[10.5px] text-[#6B7280]">
+                      <div className="px-0.5 text-[12px] text-[#6B7280]">
                         Mục đích gợi ý:{' '}
                         <strong className="text-[#374151]">{res.mucDichDeXuat}</strong>
                       </div>
@@ -285,25 +283,21 @@ export default function AiBorrowAssistant({
                     {isBorrower && (
                       <button
                         type="button"
-                        onClick={() => handleApply(msg.id, res)}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-md bg-[#C8102E] px-3 py-1.5 text-[11.5px] font-semibold text-white transition hover:bg-[#A30D25]"
+                        onClick={() => {
+                          onPreview(res);
+                          setOpen(false);
+                        }}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-md bg-[#C8102E] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#A30D25]"
                       >
                         <Sparkles className="h-3.5 w-3.5" />
-                        Áp dụng vào phiếu mượn
+                        Xem trước phiếu mượn
                       </button>
                     )}
                   </div>
                 )}
 
-                {msg.appliedMsg && (
-                  <div className="flex items-start gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800">
-                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                    <span>{msg.appliedMsg}</span>
-                  </div>
-                )}
-
                 {res.ghiChuChinhSach?.length > 0 && (
-                  <div className="flex flex-wrap gap-1 border-t border-[#E5E7EB] pt-2 text-[10px] text-[#6B7280]">
+                  <div className="flex flex-wrap gap-1 border-t border-[#E5E7EB] pt-2 text-[12px] text-[#6B7280]">
                     {res.ghiChuChinhSach.map((note) => (
                       <span
                         key={note}

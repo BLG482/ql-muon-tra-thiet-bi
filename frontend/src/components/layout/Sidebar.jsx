@@ -70,7 +70,7 @@ const NAV_TREE = [
     children: [
       {
         to: '/staff/maintenance?tab=UNITS',
-        label: 'Cá thể & Tem QR',
+        label: 'Thiết bị & tem QR',
         icon: QrCode,
         roles: [ROLES.STAFF, ROLES.ADMIN],
       },

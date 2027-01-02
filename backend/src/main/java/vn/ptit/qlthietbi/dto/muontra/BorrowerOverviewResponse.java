@@ -9,6 +9,8 @@ public record BorrowerOverviewResponse(
         BigDecimal tongNoPhat,
         int soPhieuSapDenHan24h,
         int soPhieuQuaHan,
+        long soThietBiDangGiu,
+        long soThietBiConDuocMuon,
         List<ThongBaoResponse> thongBaos,
         List<BorrowerViolationSummaryResponse> viPhams
 ) {

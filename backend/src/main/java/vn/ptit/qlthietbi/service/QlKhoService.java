@@ -164,6 +164,10 @@ public class QlKhoService {
 
         if (existingOpt.isPresent()) {
             ChiTietKiemKe ct = existingOpt.get();
+            // Quét lại không biến thiết bị ngoài danh sách của kho thành thiết bị khớp sổ.
+            if (ct.getKetQuaDoiChieu() == KetQuaDoiChieu.SaiPhongKho) {
+                return loadFullInventoryResponse(kk);
+            }
             KetQuaDoiChieu result = request.ketQuaDoiChieu() == KetQuaDoiChieu.HongPhatHien
                     ? KetQuaDoiChieu.HongPhatHien
                     : KetQuaDoiChieu.Khop;

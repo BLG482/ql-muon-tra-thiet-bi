@@ -2,6 +2,7 @@ package vn.ptit.qlthietbi.service;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import vn.ptit.qlthietbi.common.enums.KenhGui;
@@ -74,7 +75,7 @@ import java.util.stream.Collectors;
  * Ánh xạ lớp điều khiển :QLMuonTra_Ctrl (Hình 3.8–3.11) — U5..U13.
  *
  * Bao gồm 3 thuật toán cốt lõi ở Chương III (Thiết kế xử lý):
- * - Xử lý 1 (Overbooking Check): kiểm tra nợ phạt, hạn mức và giao thoa [T_batDau, T_ketThuc].
+ * - Xử lý 1 (Overbooking Check): kiểm tra nợ phạt, hạn mức và giao thoa [T_batDau, T_ketThuc).
  * - Xử lý 2 (ACID Transaction xuất kho): BEGIN + SELECT ... FOR UPDATE, quét QR gán cá thể.
  * - Xử lý 3 (Nhận trả & tính phạt Snapshot): cập nhật trạng thái TB, sinh PHIEU_VI_PHAM & đóng phiếu.
  */
@@ -88,6 +89,7 @@ public class QlMuonTraService {
     private final ChinhSachMuonRepository chinhSachMuonRepository;
     private final MauThietBiRepository mauThietBiRepository;
     private final ThietBiRepository thietBiRepository;
+    private final LoanAvailabilityService availability;
     private final PhieuMuonRepository phieuMuonRepository;
     private final ChiTietPhieuMuonRepository chiTietPhieuMuonRepository;
     private final PhieuViPhamRepository phieuViPhamRepository;
@@ -100,6 +102,7 @@ public class QlMuonTraService {
                             ChinhSachMuonRepository chinhSachMuonRepository,
                             MauThietBiRepository mauThietBiRepository,
                             ThietBiRepository thietBiRepository,
+                            LoanAvailabilityService availability,
                             PhieuMuonRepository phieuMuonRepository,
                             ChiTietPhieuMuonRepository chiTietPhieuMuonRepository,
                             PhieuViPhamRepository phieuViPhamRepository,
@@ -111,6 +114,7 @@ public class QlMuonTraService {
         this.chinhSachMuonRepository = chinhSachMuonRepository;
         this.mauThietBiRepository = mauThietBiRepository;
         this.thietBiRepository = thietBiRepository;
+        this.availability = availability;
         this.phieuMuonRepository = phieuMuonRepository;
         this.chiTietPhieuMuonRepository = chiTietPhieuMuonRepository;
         this.phieuViPhamRepository = phieuViPhamRepository;
@@ -123,7 +127,8 @@ public class QlMuonTraService {
     /**
      * Xử lý 1 — Overbooking Check (U5).
      */
-    @Transactional
+    // Đọc lịch mới nhất sau khi chờ khóa mẫu thiết bị, kể cả khi giao dịch đã đọc thông tin người mượn.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PhieuMuonResponse createLoan(String username, CreateLoanRequest request) {
         NguoiDung nguoiMuon = getNguoiDungByUsername(username);
         LocalDateTime now = LocalDateTime.now();
@@ -136,6 +141,13 @@ public class QlMuonTraService {
         if (!end.isAfter(start)) {
             throw new BusinessException("Hạn trả phải lớn hơn thời gian mượn dự kiến");
         }
+        if (!end.isAfter(now)) {
+            throw new BusinessException("Hạn trả phải sau thời điểm hiện tại");
+        }
+
+        var hours = WarehouseHours.load(cauHinhHeThongRepository);
+        hours.check(start);
+        hours.check(end);
 
         if (phieuMuonRepository.existsOverdueByNguoiMuon(nguoiMuon.getId(), now)) {
             throw new BusinessException(HttpStatus.FORBIDDEN,
@@ -160,7 +172,7 @@ public class QlMuonTraService {
             requestedTotal += item.soLuong();
         }
 
-        long activeHeld = chiTietPhieuMuonRepository.countActiveHeldByNguoiMuon(nguoiMuon.getId());
+        long activeHeld = chiTietPhieuMuonRepository.countActiveHeldByNguoiMuon(nguoiMuon.getId(), now);
         if (activeHeld + requestedTotal > policy.getSoTbToiDa()) {
             throw new BusinessException(
                     "Vượt quá hạn mức số lượng thiết bị được mượn tối đa (" + policy.getSoTbToiDa()
@@ -175,12 +187,12 @@ public class QlMuonTraService {
         Map<Long, MauThietBi> mauMap = lockedModels.stream()
                 .collect(Collectors.toMap(MauThietBi::getId, Function.identity()));
 
+        Map<Long, Long> peakHeld = availability.peakHeldByModel(sortedMauIds, null, start, end, now);
         for (Long mauId : sortedMauIds) {
             int reqQty = qtyByMau.get(mauId);
             MauThietBi mau = mauMap.get(mauId);
             long usablePool = thietBiRepository.countUsableByMauTbId(mauId);
-            long overlappingHeld = chiTietPhieuMuonRepository.countOverlappingByMauTbId(mauId, start, end, now);
-            long available = Math.max(0, usablePool - overlappingHeld);
+            long available = Math.max(0, usablePool - peakHeld.getOrDefault(mauId, 0L));
             if (reqQty > available) {
                 throw new BusinessException(
                         "Mẫu thiết bị '" + mau.getTenMauTb() + "' không đủ số lượng khả dụng trong khung giờ đã chọn (còn "
@@ -300,7 +312,11 @@ public class QlMuonTraService {
         if (pm.getTrangThaiPhieu() != TrangThaiPhieuMuon.ChoDuyet) {
             throw new BusinessException("Chỉ có thể phê duyệt phiếu đang ở trạng thái Chờ duyệt");
         }
+        if (!pm.getHanTra().isAfter(LocalDateTime.now())) {
+            throw new BusinessException("Đã qua hạn trả. Vui lòng từ chối phiếu và đề nghị người mượn đăng ký lại.");
+        }
 
+        checkPickupDeadline(pm, LocalDateTime.now());
         pm.setNvDuyet(staff);
         pm.setNgayDuyet(clampNotBefore(LocalDateTime.now().withNano(0), pm.getNgayTao()));
         pm.setTrangThaiPhieu(TrangThaiPhieuMuon.DaDuyet);
@@ -422,6 +438,13 @@ public class QlMuonTraService {
         }
 
         LocalDateTime handoverTime = clampNotBefore(LocalDateTime.now().withNano(0), pm.getNgayTao());
+        if (!pm.getHanTra().isAfter(handoverTime)) {
+            throw new BusinessException("Đã qua hạn trả, không thể bàn giao. Vui lòng đề nghị người mượn đăng ký lại.");
+        }
+        if (handoverTime.isBefore(pm.getNgayMuonDuKien())) {
+            throw new BusinessException("Chưa đến giờ nhận thiết bị. Giờ hẹn " + pm.getNgayMuonDuKien().format(VN_TIME));
+        }
+        checkPickupDeadline(pm, handoverTime);
         pm.setNvGiao(staff);
         pm.setNgayGiaoThucTe(handoverTime);
         pm.setTrangThaiPhieu(TrangThaiPhieuMuon.DangMuon);
@@ -450,7 +473,7 @@ public class QlMuonTraService {
      * tự sinh PHIEU_VI_PHAM nếu quá hạn theo đơn giá Snapshot tại thời điểm trả,
      * chỉ đóng phiếu sang DaHoanThanh khi đã thu hồi đủ máy và không còn vi phạm chưa đóng.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PhieuMuonResponse returnLoan(String staffUsername, Long phieuId, ReturnLoanRequest request) {
         NguoiDung staff = getNguoiDungByUsername(staffUsername);
         PhieuMuon pm = phieuMuonRepository.findByIdForUpdate(phieuId)
@@ -467,6 +490,8 @@ public class QlMuonTraService {
         LocalDateTime returnTime = clampNotBefore(LocalDateTime.now().withNano(0), pm.getNgayGiaoThucTe());
         boolean isOverdue = returnTime.isAfter(pm.getHanTra());
         ChinhSachMuon policy = isOverdue ? getPolicyFor(pm.getNguoiMuon()) : null;
+        List<PhieuViPham> existingViolations = isOverdue
+                ? phieuViPhamRepository.findByPhieuMuonIdIn(List.of(phieuId)) : List.of();
 
         Set<Long> seenDetailIds = new HashSet<>();
         List<ChiTietPhieuMuon> updatedDetails = new ArrayList<>();
@@ -497,7 +522,7 @@ public class QlMuonTraService {
             tb.setTrangThai(mapReturnConditionToUnitStatus(returnStatus));
             updatedDetails.add(ct);
 
-            if (isOverdue) {
+            if (isOverdue && existingViolations.stream().noneMatch(vp -> vp.overlapsLateFee(ct.getId()))) {
                 int soNgayTre = (int) Math.max(1,
                         Math.ceil(Duration.between(pm.getHanTra(), returnTime).toSeconds() / 86400.0));
                 BigDecimal tienPhatTre = policy.getDonGiaPhatTre().multiply(BigDecimal.valueOf(soNgayTre));
@@ -536,6 +561,13 @@ public class QlMuonTraService {
         }
 
         boolean allReturned = details.stream().allMatch(ct -> ct.getNgayTraThucTe() != null);
+        if (allReturned) {
+            for (YeuCauGiaHan yc : yeuCauGiaHanRepository.findByPhieuMuonIdAndTrangThai(phieuId, TrangThaiGiaHan.ChoDuyet)) {
+                yc.setTrangThai(TrangThaiGiaHan.TuChoi);
+                yc.setLyDoTuChoi("Hệ thống tự đóng yêu cầu vì toàn bộ thiết bị đã được trả.");
+                yc.setNgayDuyet(clampNotBefore(returnTime, yc.getNgayYeuCau()));
+            }
+        }
         boolean hasUnpaidViolation = phieuViPhamRepository.existsByPhieuMuonIdAndDaThanhToanFalse(pm.getId());
         if (allReturned && !hasUnpaidViolation) {
             pm.setTrangThaiPhieu(TrangThaiPhieuMuon.DaHoanThanh);
@@ -548,7 +580,7 @@ public class QlMuonTraService {
     /**
      * U7 — Người mượn gửi yêu cầu gia hạn cho phiếu đang mượn.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public YeuCauGiaHanResponse requestExtension(String username, Long phieuId, CreateExtensionRequest request) {
         NguoiDung borrower = getNguoiDungByUsername(username);
         PhieuMuon pm = phieuMuonRepository.findByIdForUpdate(phieuId)
@@ -562,7 +594,7 @@ public class QlMuonTraService {
         }
 
         LocalDateTime now = LocalDateTime.now();
-        if (pm.getHanTra().isBefore(now)) {
+        if (!pm.getHanTra().isAfter(now)) {
             throw new BusinessException("Phiếu mượn đã quá hạn trả, không thể xin gia hạn. Vui lòng liên hệ kho thiết bị để hoàn trả.");
         }
         if (phieuViPhamRepository.existsByPhieuMuonNguoiMuonIdAndDaThanhToanFalse(borrower.getId())) {
@@ -594,6 +626,7 @@ public class QlMuonTraService {
         if (!proposedDue.isAfter(pm.getHanTra())) {
             throw new BusinessException("Hạn trả đề xuất mới phải lớn hơn hạn trả hiện tại (" + pm.getHanTra().format(VN_TIME) + ")");
         }
+        WarehouseHours.load(cauHinhHeThongRepository).check(proposedDue);
         Duration extra = Duration.between(pm.getHanTra(), proposedDue);
         if (extra.compareTo(Duration.ofDays(policy.getSoNgayGiaHanToiDa())) > 0) {
             throw new BusinessException(
@@ -605,7 +638,7 @@ public class QlMuonTraService {
             throw new BusinessException("Lý do gia hạn phải có ít nhất 5 ký tự");
         }
 
-        // Overbooking Check cho khung giờ gia hạn [hanTraCu, hanTraDeXuat]
+        // Overbooking Check cho khung giờ gia hạn [hanTraCu, hanTraDeXuat)
         checkExtensionOverbooking(pm.getId(), unreturnedDetails, pm.getHanTra(), proposedDue, now);
 
         YeuCauGiaHan yc = new YeuCauGiaHan();
@@ -655,7 +688,7 @@ public class QlMuonTraService {
     /**
      * U10 — Phê duyệt hoặc từ chối yêu cầu gia hạn (NhanVienQL, QuanTriVien).
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public YeuCauGiaHanResponse reviewExtension(String staffUsername, Long ycId, ReviewExtensionRequest request) {
         NguoiDung staff = getNguoiDungByUsername(staffUsername);
         YeuCauGiaHan yc = yeuCauGiaHanRepository.findByIdForUpdate(ycId)
@@ -667,7 +700,7 @@ public class QlMuonTraService {
 
         PhieuMuon pm = phieuMuonRepository.findByIdForUpdate(yc.getPhieuMuon().getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiếu mượn liên quan"));
-        if (pm.getTrangThaiPhieu() != TrangThaiPhieuMuon.DangMuon) {
+        if (request.chapNhan() && pm.getTrangThaiPhieu() != TrangThaiPhieuMuon.DangMuon) {
             throw new BusinessException("Chỉ có thể xử lý gia hạn cho phiếu đang ở trạng thái Đang mượn");
         }
 
@@ -677,6 +710,16 @@ public class QlMuonTraService {
         LocalDateTime reviewTime = clampNotBefore(now.withNano(0), yc.getNgayYeuCau());
 
         if (request.chapNhan()) {
+            if (!pm.getHanTra().isAfter(now)) {
+                throw new BusinessException("Đã đến hạn trả cũ, không thể duyệt gia hạn.");
+            }
+            if (phieuViPhamRepository.existsByPhieuMuonNguoiMuonIdAndDaThanhToanFalse(pm.getNguoiMuon().getId())) {
+                throw new BusinessException("Người mượn cần thanh toán tiền phạt trước khi được gia hạn.");
+            }
+            WarehouseHours.load(cauHinhHeThongRepository).check(yc.getHanTraDeXuat());
+            if (unreturned.isEmpty()) {
+                throw new BusinessException("Tất cả thiết bị trong phiếu đã được hoàn trả, không thể duyệt gia hạn");
+            }
             ChinhSachMuon policy = getPolicyFor(pm.getNguoiMuon());
             long approvedCount = yeuCauGiaHanRepository.countByPhieuMuonIdAndTrangThai(pm.getId(), TrangThaiGiaHan.DaDuyet);
             if (approvedCount >= policy.getSoLanGiaHanToiDa()) {
@@ -684,6 +727,9 @@ public class QlMuonTraService {
             }
             if (!yc.getHanTraDeXuat().isAfter(pm.getHanTra())) {
                 throw new BusinessException("Hạn trả đề xuất không còn lớn hơn hạn trả hiện tại");
+            }
+            if (!yc.getHanTraDeXuat().isAfter(now)) {
+                throw new BusinessException("Hạn trả đề xuất đã qua, không thể duyệt gia hạn.");
             }
             checkExtensionOverbooking(pm.getId(), unreturned, pm.getHanTra(), yc.getHanTraDeXuat(), now);
 
@@ -733,13 +779,13 @@ public class QlMuonTraService {
     /**
      * U8 — Tổng quan công nợ, cảnh báo hạn trả 24h & thông báo của người mượn.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BorrowerOverviewResponse getBorrowerOverview(String username) {
         NguoiDung borrower = getNguoiDungByUsername(username);
         LocalDateTime now = LocalDateTime.now();
         int warnHours = getDueSoonWarningHours();
 
-        List<PhieuMuon> loans = phieuMuonRepository.findByNguoiMuonIdOrderByNgayTaoDesc(borrower.getId());
+        List<PhieuMuon> loans = phieuMuonRepository.findOutstandingByNguoiMuonId(borrower.getId());
         syncDueSoonNotifications(borrower, loans, now, warnHours);
 
         int dueSoonCount = 0;
@@ -788,22 +834,26 @@ public class QlMuonTraService {
                 .toList();
         long unreadCount = thongBaoRepository.countByNguoiNhanIdAndDaDocFalse(borrower.getId());
 
+        long held = chiTietPhieuMuonRepository.countActiveHeldByNguoiMuon(borrower.getId(), now);
+        long remaining = Math.max(0, getPolicyFor(borrower).getSoTbToiDa() - held);
         return new BorrowerOverviewResponse(
                 unreadCount,
                 unpaidCount,
                 totalDebt,
                 dueSoonCount,
                 overdueCount,
+                held,
+                remaining,
                 notificationDtos,
                 violationDtos
         );
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public List<ThongBaoResponse> getMyNotifications(String username) {
         NguoiDung user = getNguoiDungByUsername(username);
         LocalDateTime now = LocalDateTime.now();
-        List<PhieuMuon> loans = phieuMuonRepository.findByNguoiMuonIdOrderByNgayTaoDesc(user.getId());
+        List<PhieuMuon> loans = phieuMuonRepository.findOutstandingByNguoiMuonId(user.getId());
         syncDueSoonNotifications(user, loans, now, getDueSoonWarningHours());
         return thongBaoRepository.findByNguoiNhanIdWithDetails(user.getId())
                 .stream()
@@ -841,14 +891,13 @@ public class QlMuonTraService {
         List<Long> sortedMauIds = qtyByMau.keySet().stream().sorted().toList();
         Map<Long, MauThietBi> lockedModels = mauThietBiRepository.findAllByIdInForUpdate(sortedMauIds).stream()
                 .collect(Collectors.toMap(MauThietBi::getId, Function.identity()));
+        Map<Long, Long> peakHeld = availability.peakHeldByModel(sortedMauIds, phieuId, windowStart, windowEnd, now);
 
         for (Long mauId : sortedMauIds) {
             int qty = qtyByMau.get(mauId);
             MauThietBi mau = lockedModels.get(mauId);
             long usablePool = thietBiRepository.countUsableByMauTbId(mauId);
-            long otherOverlapping = chiTietPhieuMuonRepository.countOverlappingExcludingPhieu(
-                    mauId, phieuId, windowStart, windowEnd, now);
-            if (otherOverlapping + qty > usablePool) {
+            if (peakHeld.getOrDefault(mauId, 0L) + qty > usablePool) {
                 throw new BusinessException(
                         "Không thể gia hạn: mẫu thiết bị '" + (mau != null ? mau.getTenMauTb() : "#" + mauId)
                                 + "' bị trùng lịch đặt trước trong khoảng thời gian gia hạn.");
@@ -861,9 +910,13 @@ public class QlMuonTraService {
                                           LocalDateTime now,
                                           int warnHours) {
         for (PhieuMuon pm : loans) {
-            if (isDueSoon(pm, now, warnHours)
-                    && !thongBaoRepository.existsByNguoiNhanIdAndPhieuMuonIdAndLoaiThongBao(
-                            borrower.getId(), pm.getId(), LoaiThongBao.NhacHan24h)) {
+            if (!isDueSoon(pm, now, warnHours)) continue;
+            // The scheduled sweep and the notification menu may run concurrently.
+            if (phieuMuonRepository.findByIdForUpdate(pm.getId()).isEmpty()
+                    || !phieuMuonRepository.hasOutstandingUnits(pm.getId())) continue;
+            var previous = thongBaoRepository.findTopByPhieuMuonIdAndLoaiThongBaoOrderByThoiGianGuiDescIdDesc(
+                    pm.getId(), LoaiThongBao.NhacHan24h);
+            if (previous.isEmpty() || !previous.get().getNoiDung().contains(pm.getHanTra().format(VN_TIME))) {
                 createNotification(
                         borrower,
                         null,
@@ -896,7 +949,46 @@ public class QlMuonTraService {
         thongBaoRepository.save(tb);
     }
 
-    private int getDueSoonWarningHours() {
+    private LocalDateTime pickupDeadline(PhieuMuon pm, ChinhSachMuon policy) {
+        var deadline = pm.getNgayMuonDuKien().plusHours(policy.getGioTuDongHuy());
+        return deadline.isBefore(pm.getHanTra()) ? deadline : pm.getHanTra();
+    }
+
+    private void checkPickupDeadline(PhieuMuon pm, LocalDateTime now) {
+        if (!pickupDeadline(pm, getPolicyFor(pm.getNguoiMuon())).isAfter(now)) {
+            throw new BusinessException("Phiếu đã hết hạn nhận máy. Vui lòng đăng ký lại.");
+        }
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void processDeadline(Long id, LocalDateTime now, int warningHours) {
+        var pm = phieuMuonRepository.findByIdForUpdate(id).orElse(null);
+        if (pm == null) return;
+        var borrower = pm.getNguoiMuon();
+        if (pm.getTrangThaiPhieu() == TrangThaiPhieuMuon.ChoDuyet
+                || pm.getTrangThaiPhieu() == TrangThaiPhieuMuon.DaDuyet) {
+            if (pickupDeadline(pm, getPolicyFor(borrower)).isAfter(now)) return;
+            pm.setTrangThaiPhieu(TrangThaiPhieuMuon.DaHuy);
+            pm.setLyDoTuChoiHuy("Hệ thống tự hủy vì đã hết hạn nhận thiết bị.");
+            createNotification(borrower, null, pm, LoaiThongBao.HeThong, "Phiếu mượn đã hết hạn nhận",
+                    "Phiếu " + pm.getMaPhieu() + " đã tự hủy. Bạn có thể đăng ký lại nếu vẫn cần thiết bị.");
+        } else if (pm.getTrangThaiPhieu() == TrangThaiPhieuMuon.DangMuon
+                && phieuMuonRepository.hasOutstandingUnits(id)) {
+            if (pm.getHanTra().isAfter(now)) {
+                syncDueSoonNotifications(borrower, List.of(pm), now, warningHours);
+                return;
+            }
+            for (var yc : yeuCauGiaHanRepository.findByPhieuMuonIdAndTrangThai(id, TrangThaiGiaHan.ChoDuyet)) {
+                yc.setTrangThai(TrangThaiGiaHan.TuChoi);
+                yc.setLyDoTuChoi("Đã đến hạn trả cũ khi yêu cầu vẫn chờ duyệt.");
+                yc.setNgayDuyet(clampNotBefore(now.withNano(0), yc.getNgayYeuCau()));
+                createNotification(borrower, null, pm, LoaiThongBao.KetQuaDuyet, "Yêu cầu gia hạn đã hết hạn",
+                        "Phiếu " + pm.getMaPhieu() + " đã đến hạn trả. Vui lòng hoàn trả thiết bị.");
+            }
+        }
+    }
+
+    int getDueSoonWarningHours() {
         return cauHinhHeThongRepository.findByMaThamSo("GIO_NHAC_HAN_TRUOC")
                 .map(cfg -> {
                     try {
@@ -998,7 +1090,8 @@ public class QlMuonTraService {
             case "CHO_DUYET" -> "ChoDuyet".equals(pm.trangThaiPhieu());
             case "CHO_GIA_HAN" -> pm.coYeuCauGiaHanChoDuyet();
             case "DA_DUYET" -> "DaDuyet".equals(pm.trangThaiPhieu());
-            case "DANG_MUON" -> "DangMuon".equals(pm.trangThaiPhieu()) && !pm.quaHan();
+            case "DANG_MUON" -> "DangMuon".equals(pm.trangThaiPhieu()) && !pm.quaHan() && !pm.choThanhToan();
+            case "CHO_THANH_TOAN" -> pm.choThanhToan();
             case "QUA_HAN" -> pm.quaHan();
             case "DA_HOAN_THANH" -> "DaHoanThanh".equals(pm.trangThaiPhieu());
             case "DA_HUY_TU_CHOI" -> "DaHuy".equals(pm.trangThaiPhieu()) || "TuChoi".equals(pm.trangThaiPhieu());
@@ -1121,8 +1214,9 @@ public class QlMuonTraService {
                 ))
                 .toList();
 
-        boolean quaHan = isOverdue(pm, now);
-        boolean sapDenHan24h = isDueSoon(pm, now, warnHours);
+        boolean hasUnreturned = details.stream().anyMatch(ct -> ct.getNgayTraThucTe() == null);
+        boolean quaHan = hasUnreturned && isOverdue(pm, now);
+        boolean sapDenHan24h = hasUnreturned && isDueSoon(pm, now, warnHours);
 
         int unpaidCount = 0;
         BigDecimal unpaidTotal = BigDecimal.ZERO;
@@ -1158,11 +1252,13 @@ public class QlMuonTraService {
                 pm.getNgayTao(),
                 pm.getNgayMuonDuKien(),
                 pm.getHanTra(),
+                pickupDeadline(pm, policy),
                 pm.getNgayGiaoThucTe(),
                 pm.getMucDichSuDung(),
                 pm.getTrangThaiPhieu().name(),
                 pm.getLyDoTuChoiHuy(),
                 quaHan,
+                pm.getTrangThaiPhieu() == TrangThaiPhieuMuon.DangMuon && !hasUnreturned && unpaidCount > 0,
                 unpaidCount,
                 unpaidTotal,
                 itemDtos.size(),

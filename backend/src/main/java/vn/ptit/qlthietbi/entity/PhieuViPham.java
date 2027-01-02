@@ -59,6 +59,13 @@ public class PhieuViPham {
     private LocalDateTime ngayThanhToan;
 
     public Long getId() { return id; }
+
+    // Dòng null áp dụng cho cả phiếu. Biên bản đã thu tiền vẫn giữ nguyên hiệu lực.
+    public boolean overlapsLateFee(Long detailId) {
+        boolean includesLateFee = loaiViPham == LoaiViPham.TreHan || tienPhatTre.signum() > 0;
+        return includesLateFee && (chiTietPmId == null || detailId == null || chiTietPmId.equals(detailId));
+    }
+
     public String getMaViPham() { return maViPham; }
     public void setMaViPham(String maViPham) { this.maViPham = maViPham; }
     public PhieuMuon getPhieuMuon() { return phieuMuon; }

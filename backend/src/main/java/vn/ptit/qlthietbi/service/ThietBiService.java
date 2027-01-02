@@ -21,7 +21,6 @@ import vn.ptit.qlthietbi.dto.thietbi.UpdateThietBiRequest;
 import vn.ptit.qlthietbi.entity.MauThietBi;
 import vn.ptit.qlthietbi.entity.PhongKho;
 import vn.ptit.qlthietbi.entity.ThietBi;
-import vn.ptit.qlthietbi.repository.ChiTietPhieuMuonRepository;
 import vn.ptit.qlthietbi.repository.DanhMucThietBiRepository;
 import vn.ptit.qlthietbi.repository.MauThietBiRepository;
 import vn.ptit.qlthietbi.repository.PhongKhoRepository;
@@ -49,18 +48,18 @@ public class ThietBiService {
     private final MauThietBiRepository mauThietBiRepository;
     private final PhongKhoRepository phongKhoRepository;
     private final ThietBiRepository thietBiRepository;
-    private final ChiTietPhieuMuonRepository chiTietPhieuMuonRepository;
+    private final LoanAvailabilityService availability;
 
     public ThietBiService(DanhMucThietBiRepository danhMucThietBiRepository,
                           MauThietBiRepository mauThietBiRepository,
                           PhongKhoRepository phongKhoRepository,
                           ThietBiRepository thietBiRepository,
-                          ChiTietPhieuMuonRepository chiTietPhieuMuonRepository) {
+                          LoanAvailabilityService availability) {
         this.danhMucThietBiRepository = danhMucThietBiRepository;
         this.mauThietBiRepository = mauThietBiRepository;
         this.phongKhoRepository = phongKhoRepository;
         this.thietBiRepository = thietBiRepository;
-        this.chiTietPhieuMuonRepository = chiTietPhieuMuonRepository;
+        this.availability = availability;
     }
 
     @Transactional(readOnly = true)
@@ -114,6 +113,7 @@ public class ThietBiService {
         List<Long> mauIds = filteredModels.stream().map(MauThietBi::getId).toList();
         Map<Long, List<ThietBi>> unitsByMau = thietBiRepository.findActiveByMauIds(mauIds).stream()
                 .collect(Collectors.groupingBy(tb -> tb.getMauThietBi().getId()));
+        Map<Long, Long> peakHeld = availability.peakHeldByModel(mauIds, null, start, end, now);
 
         List<AvailableMauThietBiResponse> results = new ArrayList<>();
         for (MauThietBi m : filteredModels) {
@@ -131,8 +131,7 @@ public class ThietBiService {
             long modelSanSang = allUnits.stream()
                     .filter(tb -> tb.getTrangThai() == TrangThaiThietBi.SanSang)
                     .count();
-            long overlappingHeld = chiTietPhieuMuonRepository.countOverlappingByMauTbId(m.getId(), start, end, now);
-            long modelAvailable = Math.max(0, modelUsable - overlappingHeld);
+            long modelAvailable = Math.max(0, modelUsable - peakHeld.getOrDefault(m.getId(), 0L));
 
             long displayTotal = modelUsable;
             long displaySanSang = modelSanSang;

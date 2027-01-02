@@ -211,7 +211,7 @@ class AdminCatalogConfigTests {
                 "UPDATE CHINH_SACH_MUON SET nv_cap_nhat_id = 2 WHERE loai_nguoi_muon = 'SinhVien'"));
 
         // Tạo 1 biên bản vi phạm cũ với đơn giá 20,000đ/ngày × 2 ngày = 40,000đ
-        LocalDateTime start = LocalDateTime.now().plusDays(1).withMinute(0).withSecond(0).withNano(0);
+        LocalDateTime start = LocalDateTime.now().plusDays(1).toLocalDate().atTime(9, 0);
         MvcResult loanRes = mockMvc.perform(post("/api/phieu-muon")
                         .header("Authorization", "Bearer " + borrowerToken)
                         .contentType(MediaType.APPLICATION_JSON)

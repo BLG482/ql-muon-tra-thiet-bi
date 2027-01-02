@@ -13,6 +13,7 @@ import {
   Search,
   Wallet,
 } from 'lucide-react';
+import { authApi } from '../../api/authApi';
 import { muonTraApi } from '../../api/muonTraApi';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -21,7 +22,7 @@ import {
   STATUS_LABELS,
   VIOLATION_TYPE_LABELS,
 } from '../../utils/constants';
-import { formatCurrencyVND, formatDateTimeVN } from '../../utils/formatters';
+import { formatCurrencyVND, formatDateTimeVN, loanDisplayStatus } from '../../utils/formatters';
 import StatusBadge from '../../components/common/StatusBadge';
 import ModalShell from '../../components/common/ModalShell';
 
@@ -30,6 +31,7 @@ const STATUS_FILTERS = [
   'ChoDuyet',
   'DaDuyet',
   'DangMuon',
+  'ChoThanhToan',
   'DaHoanThanh',
   'TuChoi',
   'DaHuy',
@@ -59,6 +61,7 @@ export default function BorrowHistoryPage() {
   const isAuditor = user?.vaiTro === ROLES.STAFF || user?.vaiTro === ROLES.ADMIN;
 
   const [loans, setLoans] = useState([]);
+  const [opening, setOpening] = useState('07:30-17:00');
   const [overview, setOverview] = useState(null);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -108,12 +111,20 @@ export default function BorrowHistoryPage() {
 
   useEffect(() => {
     loadLoans('');
+    if (isBorrower) {
+      authApi.getPublicConfig().then(({ data }) => {
+        if (data?.gioMoCuaKho) setOpening(data.gioMoCuaKho);
+      }).catch(() => {});
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuditor]);
 
   const openExtensionModal = (loan) => {
     setExtTarget(loan);
-    setExtDueDate(toDatetimeLocalValue(loan.hanTra, 1));
+    const next = toDatetimeLocalValue(loan.hanTra, 1);
+    const [open, close] = opening.split(/\s*-\s*/);
+    const time = next.slice(11, 16);
+    setExtDueDate(next.slice(0, 11) + (time < open ? open : time > close ? close : time));
     setExtReason('');
     setExtError('');
   };
@@ -131,6 +142,11 @@ export default function BorrowHistoryPage() {
     const newDue = new Date(extDueDate);
     if (Number.isNaN(newDue.getTime()) || newDue <= oldDue) {
       setExtError('Hạn trả đề xuất mới phải lớn hơn hạn trả hiện tại.');
+      return;
+    }
+    const [open, close] = opening.split(/\s*-\s*/);
+    if (extDueDate.slice(11, 16) < open || extDueDate.slice(11, 16) > close) {
+      setExtError(`Vui lòng chọn giờ trả trong giờ mở kho ${opening}.`);
       return;
     }
     const maxDays = extTarget.soNgayGiaHanToiDa || 3;
@@ -222,7 +238,7 @@ export default function BorrowHistoryPage() {
 
   const kwLower = !isAuditor && appliedKeyword ? appliedKeyword.toLowerCase() : '';
   const filtered = loans
-    .filter((l) => statusFilter === 'ALL' || l.trangThaiPhieu === statusFilter)
+    .filter((l) => statusFilter === 'ALL' || loanDisplayStatus(l) === statusFilter)
     .filter((l) => {
       if (!kwLower) return true;
       return (
@@ -245,7 +261,7 @@ export default function BorrowHistoryPage() {
           <h1 className="text-xl font-bold tracking-tight text-[#1D2126]">Lịch sử mượn trả</h1>
           <p className="mt-0.5 text-[13px] text-slate-500">
             {isAuditor
-              ? 'Truy vết toàn bộ phiếu mượn, nhân sự duyệt và thiết bị theo thời gian thực.'
+              ? 'Xem lịch sử phiếu mượn, người duyệt và thiết bị đã giao.'
               : 'Theo dõi trạng thái phiếu, nhắc hạn trả, công nợ vi phạm và gia hạn.'}
           </p>
         </div>
@@ -278,7 +294,7 @@ export default function BorrowHistoryPage() {
                     {overview.soViPhamChuaThanhToan} biên bản)
                   </span>
                 </div>
-                <span className="text-[11px] font-medium text-rose-700">
+                <span className="text-[12px] font-medium text-rose-700">
                   Cần hoàn tất thanh toán trước khi mượn hoặc gia hạn mới.
                 </span>
               </div>
@@ -336,7 +352,7 @@ export default function BorrowHistoryPage() {
               onChange={(e) => setKeyword(e.target.value)}
               placeholder={
                 isAuditor
-                  ? 'Tìm theo mã phiếu, người mượn, số Serial, mã QR hoặc tên thiết bị'
+                  ? 'Tìm theo mã phiếu, người mượn, số sê-ri, mã QR hoặc tên thiết bị'
                   : 'Tìm theo mã phiếu, mục đích, mã QR hoặc tên thiết bị'
               }
               className="w-full rounded border border-[#D8DCE3] bg-white py-1.5 pr-3 pl-8 text-xs text-[#1D2126] focus:border-[#C8102E] focus:outline-none focus:ring-2 focus:ring-[#C8102E]/15"
@@ -367,11 +383,12 @@ export default function BorrowHistoryPage() {
             const count =
               st === 'ALL'
                 ? loans.length
-                : loans.filter((l) => l.trangThaiPhieu === st).length;
+                : loans.filter((l) => loanDisplayStatus(l) === st).length;
             return (
               <button
                 key={st}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setStatusFilter(st)}
                 className={`tabular-nums rounded-sm px-3 py-1 font-medium transition ${
                   active
@@ -413,7 +430,7 @@ export default function BorrowHistoryPage() {
               Chưa có phiếu mượn nào phù hợp với điều kiện lọc.
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="loan-list">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-[#E8EBF0] bg-[#F9FAFB] text-slate-600">
                   <tr>
@@ -436,23 +453,28 @@ export default function BorrowHistoryPage() {
                       loan.trangThaiPhieu === 'DangMuon' &&
                       !loan.quaHan &&
                       !loan.coYeuCauGiaHanChoDuyet &&
-                      (loan.soLanGiaHanDaDuyet || 0) < (loan.soLanGiaHanToiDa || 1) &&
+                      !overview?.soViPhamChuaThanhToan &&
+                      new Date(loan.hanTra).getTime() > Date.now() &&
+                      (loan.soLanGiaHanDaDuyet || 0) < (loan.soLanGiaHanToiDa ?? 1) &&
                       loan.chiTiets?.some((ct) => !ct.ngayTraThucTe);
                     const latestExt =
                       loan.yeuCauGiaHans && loan.yeuCauGiaHans.length > 0
                         ? loan.yeuCauGiaHans[0]
                         : null;
                     return (
-                      <tr key={loan.id} className="hover:bg-[#F9FAFB]">
-                        <td className="px-3.5 py-2 align-top">
+                      <tr key={loan.id} className="loan-row hover:bg-[#F9FAFB]">
+                        <td className="loan-borrower px-3.5 py-2 align-top">
                           <div className="font-mono font-semibold text-[#1D2126]">
                             {loan.maPhieu}
                           </div>
-                          <div className="tabular-nums mt-0.5 text-[11px] text-slate-400">
+                          <div className="tabular-nums mt-0.5 text-[12px] text-slate-400">
                             Tạo: {formatDateTimeVN(loan.ngayTao)}
                           </div>
+                          {loan.trangThaiPhieu === 'DaDuyet' && loan.hanNhanMay && (
+                            <div className="text-[12px] text-slate-600">Hạn nhận: {formatDateTimeVN(loan.hanNhanMay)}</div>
+                          )}
                           {isAuditor && (loan.tenNvDuyet || loan.tenNvGiao) && (
-                            <div className="mt-1 space-y-0.5 text-[11px] text-slate-500">
+                            <div className="mt-1 space-y-0.5 text-[12px] text-slate-500">
                               {loan.tenNvDuyet && <div>Duyệt: {loan.tenNvDuyet}</div>}
                               {loan.tenNvGiao && <div>Giao: {loan.tenNvGiao}</div>}
                             </div>
@@ -462,7 +484,7 @@ export default function BorrowHistoryPage() {
                         {isAuditor && (
                           <td className="px-3.5 py-2 align-top">
                             <div className="font-semibold text-[#1D2126]">{loan.tenNguoiMuon}</div>
-                            <div className="font-mono text-[11px] text-slate-500">
+                            <div className="font-mono text-[12px] text-slate-500">
                               {loan.maNguoiMuon}
                             </div>
                           </td>
@@ -474,7 +496,7 @@ export default function BorrowHistoryPage() {
                               {loan.chiTiets.map((ct) => (
                                 <li key={ct.id}>
                                   <span className="font-medium text-[#1D2126]">{ct.tenMauTb}</span>{' '}
-                                  <span className="font-mono text-[11px] text-slate-500">
+                                  <span className="font-mono text-[12px] text-slate-500">
                                     ({ct.maQr}
                                     {ct.soSerial ? `, ${ct.soSerial}` : ''})
                                   </span>
@@ -505,7 +527,7 @@ export default function BorrowHistoryPage() {
                           )}
                           {latestExt && (
                             <div
-                              className={`tabular-nums mt-1.5 rounded border px-2.5 py-1.5 text-[11px] ${
+                              className={`tabular-nums mt-1.5 rounded border px-2.5 py-1.5 text-[12px] ${
                                 latestExt.trangThai === 'ChoDuyet'
                                   ? 'border-amber-200 bg-amber-50 text-amber-900'
                                   : latestExt.trangThai === 'DaDuyet'
@@ -549,33 +571,33 @@ export default function BorrowHistoryPage() {
                           </div>
                         </td>
 
-                        <td className="px-3.5 py-2 align-top">
+                        <td className="loan-status px-3.5 py-2 align-top">
                           <div className="flex flex-col items-start gap-1">
-                            <StatusBadge status={loan.trangThaiPhieu} />
+                            <StatusBadge status={loanDisplayStatus(loan)} />
                             {loan.quaHan && (
-                              <span className="whitespace-nowrap rounded-sm border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-800">
+                              <span className="whitespace-nowrap rounded-sm border border-rose-200 bg-rose-50 px-2 py-0.5 text-[12px] font-medium text-rose-800">
                                 Quá hạn
                               </span>
                             )}
                             {!loan.quaHan && loan.sapDenHan24h && (
-                              <span className="whitespace-nowrap rounded-sm border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                              <span className="whitespace-nowrap rounded-sm border border-amber-200 bg-amber-50 px-2 py-0.5 text-[12px] font-medium text-amber-800">
                                 Sắp đến hạn (&lt;24h)
                               </span>
                             )}
                             {loan.coYeuCauGiaHanChoDuyet && (
-                              <span className="whitespace-nowrap rounded-sm border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">
+                              <span className="whitespace-nowrap rounded-sm border border-sky-200 bg-sky-50 px-2 py-0.5 text-[12px] font-medium text-sky-800">
                                 Chờ duyệt gia hạn
                               </span>
                             )}
                             {loan.soLanGiaHanDaDuyet > 0 && (
-                              <span className="whitespace-nowrap rounded-sm border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
+                              <span className="whitespace-nowrap rounded-sm border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[12px] font-medium text-emerald-800">
                                 Đã gia hạn {loan.soLanGiaHanDaDuyet}/{loan.soLanGiaHanToiDa} lần
                               </span>
                             )}
                           </div>
                         </td>
 
-                        <td className="px-3.5 py-2 text-right align-top">
+                        <td className="loan-actions px-3.5 py-2 text-right align-top">
                           <div className="flex flex-wrap justify-end gap-1.5">
                             <button
                               type="button"
@@ -583,7 +605,7 @@ export default function BorrowHistoryPage() {
                               className="inline-flex items-center gap-1 rounded border border-[#D8DCE3] bg-white px-2.5 py-1.5 font-medium text-[#1D2126] hover:bg-slate-50"
                             >
                               <History className="h-3.5 w-3.5" />
-                              Truy vết
+                              Lịch sử
                             </button>
                             {canExtend && (
                               <button
@@ -627,7 +649,7 @@ export default function BorrowHistoryPage() {
       {/* Audit Trail Modal */}
       {auditTarget && (
         <ModalShell
-          title={`Truy vết phiếu ${auditTarget.maPhieu}`}
+          title={`Lịch sử phiếu ${auditTarget.maPhieu}`}
           subtitle={`${auditTarget.tenNguoiMuon} (${auditTarget.maNguoiMuon})`}
           onClose={() => setAuditTarget(null)}
           wide
@@ -685,7 +707,7 @@ export default function BorrowHistoryPage() {
                           )}
                           <StatusBadge status={log.trangThaiMoi} />
                         </div>
-                        <span className="tabular-nums font-mono text-[11px] text-slate-500">
+                        <span className="tabular-nums font-mono text-[12px] text-slate-500">
                           {formatDateTimeVN(log.thoiGianThayDoi)}
                         </span>
                       </div>
@@ -712,7 +734,7 @@ export default function BorrowHistoryPage() {
 
             <div>
               <h4 className="mb-2 font-semibold text-[#1D2126]">
-                Chi tiết cá thể ({auditTarget.chiTiets?.length || 0})
+                Chi tiết thiết bị ({auditTarget.chiTiets?.length || 0})
               </h4>
               <div className="overflow-x-auto rounded border border-[#D8DCE3]">
                 <table className="w-full text-left">
@@ -736,7 +758,7 @@ export default function BorrowHistoryPage() {
                             ? `${formatDateTimeVN(ct.ngayTraThucTe)} (${
                                 RETURN_CONDITION_LABELS[ct.tinhTrangKhiTra] || ct.tinhTrangKhiTra
                               })`
-                            : 'Chưa trả'}
+                            : auditTarget.ngayGiaoThucTe ? 'Chưa trả' : 'Chưa giao'}
                         </td>
                         <td className="px-3 py-2 text-slate-600">{ct.tenNvNhanTra || '—'}</td>
                       </tr>
@@ -783,7 +805,7 @@ export default function BorrowHistoryPage() {
 
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">
-                  Hạn trả đề xuất mới
+                  Hạn trả đề xuất mới ({opening})
                 </label>
                 <input
                   type="datetime-local"
@@ -796,7 +818,7 @@ export default function BorrowHistoryPage() {
               <div>
                 <div className="mb-1 flex items-center justify-between">
                   <label className="font-semibold text-slate-700">Lý do gia hạn</label>
-                  <span className="tabular-nums text-[11px] text-slate-400">
+                  <span className="tabular-nums text-[12px] text-slate-400">
                     {extReason.length}/255
                   </span>
                 </div>

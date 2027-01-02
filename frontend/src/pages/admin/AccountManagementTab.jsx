@@ -268,7 +268,7 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
         await quanTriApi.deleteUser(item.id);
         onGlobalFeedback?.({
           type: 'success',
-          text: `Đã xóa mềm tài khoản "${item.tenDangNhap}".`,
+          text: `Đã xóa tài khoản "${item.tenDangNhap}".`,
         });
       } else if (type === 'restore') {
         await quanTriApi.restoreUser(item.id);
@@ -319,11 +319,11 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
       setImportResult(res.data);
       onGlobalFeedback?.({
         type: res.data?.thanhCong > 0 ? 'success' : 'error',
-        text: res.message || 'Đã xử lý import Excel.',
+        text: res.message || 'Đã xử lý danh sách từ Excel.',
       });
       await loadAccounts();
     } catch (err) {
-      setImportError(err.response?.data?.message || 'Import Excel thất bại.');
+      setImportError(err.response?.data?.message || 'Không thể nhập dữ liệu từ Excel.');
     } finally {
       setImporting(false);
     }
@@ -332,9 +332,9 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
   return (
     <div className="space-y-4 p-4 text-xs">
       {/* Toolbar & Actions */}
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <form onSubmit={handleFilterSubmit} className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[200px] flex-1 sm:w-56 sm:flex-none">
+          <div className="relative min-w-[180px] flex-1 sm:w-48 sm:flex-none">
             <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-neutral-400" />
             <input
               type="text"
@@ -382,7 +382,7 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
               }}
               className="rounded-sm border-[#D8DCE3] accent-[#C8102E]"
             />
-            Hiện đã xóa mềm
+            Hiện tài khoản đã xóa
           </label>
           <button
             type="submit"
@@ -412,7 +412,7 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
             className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2.5 py-1.5 font-medium text-[#1D2126] hover:bg-neutral-50"
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
-            Import Excel
+            Nhập từ Excel
           </button>
           <button
             type="button"
@@ -471,30 +471,30 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 font-mono text-[11px] text-[#5C6370]">
+                      <div className="mt-0.5 font-mono text-[12px] text-[#5C6370]">
                         {acc.maNguoiDung} · @{acc.tenDangNhap}
                       </div>
-                      <div className="mt-0.5 text-[11px] text-neutral-500 xl:hidden">
+                      <div className="mt-0.5 text-[12px] text-neutral-500 xl:hidden">
                         {acc.email} · {acc.soDienThoai}
                       </div>
                     </td>
                     <td className="hidden px-3 py-2 align-top xl:table-cell">
                       <div className="text-[#1D2126]">{acc.email}</div>
-                      <div className="tabular-nums text-[11px] text-[#5C6370]">
+                      <div className="tabular-nums text-[12px] text-[#5C6370]">
                         {acc.soDienThoai}
                         {acc.donViKhoa ? ` · ${acc.donViKhoa}` : ''}
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 align-top">
                       <span
-                        className={`inline-flex rounded-sm px-2 py-0.5 text-[11px] font-medium ${
+                        className={`inline-flex rounded-sm px-2 py-0.5 text-[12px] font-medium ${
                           ROLE_BADGE_STYLES[acc.vaiTro] || 'bg-neutral-100 text-neutral-700'
                         }`}
                       >
                         {ROLE_LABELS[acc.vaiTro] || acc.vaiTro}
                       </span>
                       {acc.loaiNguoiMuon && (
-                        <div className="mt-1 text-[11px] text-[#5C6370]">
+                        <div className="mt-1 text-[12px] text-[#5C6370]">
                           {BORROWER_TYPE_LABELS[acc.loaiNguoiMuon] || acc.loaiNguoiMuon}
                         </div>
                       )}
@@ -502,15 +502,15 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
                     <td className="px-3 py-2 align-top">
                       <div className="flex flex-col items-start gap-1">
                         {acc.daXoa ? (
-                          <span className="whitespace-nowrap rounded-sm bg-[#262A30] px-2 py-0.5 text-[10.5px] font-medium text-white">
-                            Đã xóa mềm
+                          <span className="whitespace-nowrap rounded-sm bg-[#262A30] px-2 py-0.5 text-[12px] font-medium text-white">
+                            Đã xóa
                           </span>
                         ) : acc.trangThai ? (
-                          <span className="whitespace-nowrap rounded-sm border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10.5px] font-medium text-emerald-800">
+                          <span className="whitespace-nowrap rounded-sm border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[12px] font-medium text-emerald-800">
                             Hoạt động
                           </span>
                         ) : (
-                          <span className="whitespace-nowrap rounded-sm border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10.5px] font-medium text-rose-800">
+                          <span className="whitespace-nowrap rounded-sm border border-rose-200 bg-rose-50 px-2 py-0.5 text-[12px] font-medium text-rose-800">
                             Đã khóa
                           </span>
                         )}
@@ -520,24 +520,24 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
                           </span>
                         )}
                         {!acc.daXoa && acc.batBuocDoiMatKhau && (
-                          <span className="whitespace-nowrap text-[10.5px] text-amber-700">
+                          <span className="whitespace-nowrap text-[12px] text-amber-700">
                             Cần đổi MK
                           </span>
                         )}
                         {acc.lanDangNhapCuoi && (
-                          <span className="tabular-nums hidden text-[10.5px] text-neutral-400 xl:inline">
+                          <span className="tabular-nums hidden text-[12px] text-neutral-400 xl:inline">
                             {formatDateTimeVN(acc.lanDangNhapCuoi)}
                           </span>
                         )}
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right align-top">
-                      <div className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
+                      <div className="inline-flex w-[212px] flex-wrap items-center justify-end gap-1 whitespace-nowrap">
                         {acc.daXoa ? (
                           <button
                             type="button"
                             onClick={() => setConfirmAction({ type: 'restore', item: acc })}
-                            className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                            className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[12px] font-semibold text-emerald-800 hover:bg-emerald-100"
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
                             Khôi phục
@@ -548,7 +548,7 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
                               type="button"
                               onClick={() => openEditModal(acc)}
                               title="Chỉnh sửa hồ sơ & vai trò"
-                              className="inline-flex items-center gap-1 rounded border border-[#D8DCE3] bg-white px-2 py-1 text-[11px] font-medium text-[#1D2126] hover:bg-neutral-50"
+                              className="inline-flex items-center gap-1 rounded border border-[#D8DCE3] bg-white px-2 py-1 text-[12px] font-medium text-[#1D2126] hover:bg-neutral-50"
                             >
                               <Edit3 className="h-3.5 w-3.5" />
                               Sửa
@@ -569,7 +569,7 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
                                   ? 'Khóa tài khoản'
                                   : 'Mở khóa tài khoản'
                               }
-                              className="inline-flex items-center gap-1 rounded border border-[#D8DCE3] bg-white px-2 py-1 text-[11px] font-medium text-[#1D2126] hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-40"
+                              className="inline-flex items-center gap-1 rounded border border-[#D8DCE3] bg-white px-2 py-1 text-[12px] font-medium text-[#1D2126] hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               {acc.trangThai ? (
                                 <>
@@ -592,9 +592,9 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
                               }}
                               title="Đặt lại mật khẩu"
                               aria-label={`Đặt lại mật khẩu ${acc.tenDangNhap}`}
-                              className="inline-flex items-center justify-center rounded border border-[#D8DCE3] bg-white px-2 py-1 text-[#1D2126] hover:bg-neutral-50"
+                              className="inline-flex items-center justify-center gap-1 rounded border border-[#D8DCE3] bg-white px-2 py-1 text-[#1D2126] hover:bg-neutral-50"
                             >
-                              <KeyRound className="h-3.5 w-3.5 text-[#5C6370]" />
+                              <KeyRound className="h-3.5 w-3.5 text-[#5C6370]" /> Đặt lại mật khẩu
                             </button>
                             <button
                               type="button"
@@ -603,12 +603,12 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
                               title={
                                 isSelf
                                   ? 'Không thể tự xóa tài khoản đang đăng nhập'
-                                  : 'Xóa mềm tài khoản'
+                                  : 'Xóa tài khoản'
                               }
                               aria-label={`Xóa ${acc.tenDangNhap}`}
-                              className="inline-flex items-center justify-center rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[#C8102E] hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
+                              className="inline-flex items-center justify-center gap-1 rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[#C8102E] hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className="h-3.5 w-3.5" /> Xóa
                             </button>
                           </>
                         )}
@@ -622,7 +622,7 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
         </div>
       )}
 
-      <div className="tabular-nums text-[11px] text-[#5C6370]">
+      <div className="tabular-nums text-[12px] text-[#5C6370]">
         Tổng số tài khoản hiển thị: <strong className="text-[#1D2126]">{accounts.length}</strong>
       </div>
 
@@ -709,7 +709,7 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
                 />
               </div>
               <div>
-                <label className="mb-1 block font-semibold text-[#1D2126]">Vai trò RBAC *</label>
+                <label className="mb-1 block font-semibold text-[#1D2126]">Vai trò *</label>
                 <select
                   value={userForm.vaiTro}
                   onChange={(e) => setUserForm((p) => ({ ...p, vaiTro: e.target.value }))}
@@ -859,7 +859,7 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
               : confirmAction.type === 'unlock'
               ? 'Xác nhận mở khóa tài khoản'
               : confirmAction.type === 'delete'
-              ? 'Xác nhận xóa mềm tài khoản'
+              ? 'Xác nhận xóa tài khoản'
               : 'Xác nhận khôi phục tài khoản'
           }
           onClose={() => setConfirmAction(null)}
@@ -868,7 +868,7 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
             <p>
               {confirmAction.type === 'lock' && 'Khóa đăng nhập đối với tài khoản '}
               {confirmAction.type === 'unlock' && 'Mở khóa và xóa bộ đếm sai mật khẩu cho '}
-              {confirmAction.type === 'delete' && 'Xóa mềm (ẩn khỏi danh sách hoạt động) tài khoản '}
+              {confirmAction.type === 'delete' && 'Xóa tài khoản '}
               {confirmAction.type === 'restore' && 'Khôi phục hoạt động cho tài khoản '}
               <strong className="font-mono text-[#1D2126]">
                 @{confirmAction.item.tenDangNhap}
@@ -876,8 +876,8 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
               ({confirmAction.item.hoTen})?
             </p>
             {confirmAction.type === 'delete' && (
-              <p className="text-[11px]">
-                Lịch sử mượn trả vẫn được giữ nguyên để truy vết. Hệ thống tự động chặn xóa nếu còn
+              <p className="text-[12px]">
+                Lịch sử mượn trả vẫn được giữ nguyên để xem lại. Hệ thống tự động chặn xóa nếu còn
                 phiếu mượn đang mở hoặc công nợ vi phạm chưa thanh toán.
               </p>
             )}
@@ -910,7 +910,7 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
       {/* Import Excel Modal */}
       {importOpen && (
         <ModalShell
-          title="Import danh sách người mượn từ Excel (.xlsx)"
+          title="Nhập danh sách người mượn từ Excel (.xlsx)"
           subtitle="Mỗi dòng hợp lệ tạo tài khoản Người mượn với mật khẩu mặc định Password@123 (bắt buộc đổi khi đăng nhập)."
           onClose={() => setImportOpen(false)}
           wide
@@ -940,7 +940,7 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
                     setImportFile(e.target.files?.[0] || null);
                     setImportError('');
                   }}
-                  className="flex-1 rounded border border-[#D8DCE3] bg-white px-2.5 py-1.5 text-xs file:mr-3 file:rounded-sm file:border-0 file:bg-[#2E333A] file:px-2.5 file:py-1 file:text-[11px] file:font-semibold file:text-white"
+                  className="flex-1 rounded border border-[#D8DCE3] bg-white px-2.5 py-1.5 text-xs file:mr-3 file:rounded-sm file:border-0 file:bg-[#2E333A] file:px-2.5 file:py-1 file:text-[12px] file:font-semibold file:text-white"
                 />
                 <button
                   type="submit"
@@ -952,7 +952,7 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
                   ) : (
                     <Upload className="h-3.5 w-3.5" />
                   )}
-                  Bắt đầu import
+                  Bắt đầu nhập
                 </button>
               </div>
 
@@ -968,25 +968,25 @@ export default function AccountManagementTab({ onGlobalFeedback }) {
               <div className="space-y-3 border-t border-[#E8EBF0] pt-4">
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <div className="rounded border border-[#D8DCE3] bg-[#F9FAFB] p-2.5">
-                    <div className="text-[11px] text-[#5C6370]">Tổng số dòng</div>
+                    <div className="text-[12px] text-[#5C6370]">Tổng số dòng</div>
                     <div className="tabular-nums mt-0.5 text-base font-bold text-[#1D2126]">
                       {importResult.tongSoDong}
                     </div>
                   </div>
                   <div className="rounded border border-emerald-200 bg-emerald-50 p-2.5">
-                    <div className="text-[11px] text-emerald-700">Thành công</div>
+                    <div className="text-[12px] text-emerald-700">Thành công</div>
                     <div className="tabular-nums mt-0.5 text-base font-bold text-emerald-800">
                       {importResult.thanhCong}
                     </div>
                   </div>
                   <div className="rounded border border-rose-200 bg-rose-50 p-2.5">
-                    <div className="text-[11px] text-rose-700">Thất bại</div>
+                    <div className="text-[12px] text-rose-700">Thất bại</div>
                     <div className="tabular-nums mt-0.5 text-base font-bold text-rose-800">
                       {importResult.thatBai}
                     </div>
                   </div>
                   <div className="rounded border border-[#D8DCE3] bg-[#F9FAFB] p-2.5">
-                    <div className="text-[11px] text-[#5C6370]">Mật khẩu mặc định</div>
+                    <div className="text-[12px] text-[#5C6370]">Mật khẩu mặc định</div>
                     <div className="mt-0.5 font-mono text-xs font-semibold text-[#1D2126]">
                       {importResult.matKhauMacDinh}
                     </div>

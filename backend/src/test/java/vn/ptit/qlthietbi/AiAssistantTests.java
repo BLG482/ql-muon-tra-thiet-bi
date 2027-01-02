@@ -10,6 +10,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import vn.ptit.qlthietbi.dto.ai.AiBorrowAssistRequest;
+import vn.ptit.qlthietbi.service.AiAssistantService;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -26,6 +29,36 @@ class AiAssistantTests {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private AiAssistantService assistant;
+
+    @Test
+    void timesQuantityAndFallbackUseTheSameReservationWindow() {
+        var day = java.time.LocalDate.now().plusDays(1);
+        var request = new AiBorrowAssistRequest(
+                "Tôi cần 2 laptop Dell ngày mai từ 9h đến 11h", null, null);
+        var answer = assistant.assistBorrow("sv001", request);
+        assertEquals(day.atTime(9, 0), answer.tuNgayDeXuat());
+        assertEquals(day.atTime(11, 0), answer.denNgayDeXuat());
+        assertTrue(answer.goiYThietBi().size() == 1 && answer.goiYThietBi().getFirst().soLuongDeXuat() == 2);
+        var follow = assistant.assistBorrow("sv001", new AiBorrowAssistRequest(
+                "Đổi sang 13h đến 15h", answer.tuNgayDeXuat(), answer.denNgayDeXuat(),
+                java.util.List.of(new AiBorrowAssistRequest.PreviousItem(answer.goiYThietBi().getFirst().mauTbId(), 2))));
+        assertEquals(2, follow.goiYThietBi().getFirst().soLuongDeXuat());
+        assertTrue(follow.goiYThietBi().getFirst().tenMauTb().contains("Dell"));
+        assertEquals(day.atTime(13, 0), follow.tuNgayDeXuat());
+        var duration = assistant.assistBorrow("sv001", new AiBorrowAssistRequest(
+                "Cần laptop để thực hành trong 3 ngày", day.atTime(9, 0), day.atTime(11, 0)));
+        assertEquals(day.plusDays(3).atTime(9, 0), duration.denNgayDeXuat());
+        assertEquals(1, duration.goiYThietBi().size());
+        assertTrue(duration.goiYThietBi().getFirst().tenDanhMuc().contains("Laptop"));
+        var projector = assistant.assistBorrow("sv001", new AiBorrowAssistRequest(
+                "Mượn máy chiếu ngày mai", null, null));
+        assertEquals(day.atTime(7, 30), projector.tuNgayDeXuat());
+        assertTrue(assistant.assistBorrow("sv001", new AiBorrowAssistRequest(
+                "Mượn máy bay không người lái", null, null)).goiYThietBi().isEmpty());
+    }
 
     @Test
     void borrowAssistantSuggestsRealEquipmentAndAnswersPolicy() throws Exception {

@@ -34,7 +34,7 @@ function getBreadcrumbs(pathname, search, role) {
   if (pathname === '/staff/maintenance') {
     if (tab === 'INVENTORY') return ['Cơ sở vật chất', 'Kiểm kê kho'];
     if (tab === 'MAINTENANCE') return ['Cơ sở vật chất', 'Bảo trì & Sửa chữa'];
-    return ['Cơ sở vật chất', 'Cá thể & Tem QR'];
+    return ['Cơ sở vật chất', 'Thiết bị & tem QR'];
   }
   if (pathname === '/admin/system') {
     if (tab === 'MODELS') return ['Quản lý khai báo', 'Mẫu thiết bị & Hình ảnh'];

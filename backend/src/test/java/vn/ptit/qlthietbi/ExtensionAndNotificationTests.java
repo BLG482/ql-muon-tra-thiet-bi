@@ -88,7 +88,7 @@ class ExtensionAndNotificationTests {
         String adminToken = login("admin", "Password@123");
 
         // 1. Tạo phiếu A (1 máy chiếu Epson) — chưa giao -> không cho gia hạn
-        LocalDateTime startA = LocalDateTime.now().plusDays(1).withMinute(0).withSecond(0).withNano(0);
+        LocalDateTime startA = LocalDateTime.now().plusDays(1).withHour(9).withMinute(0).withSecond(0).withNano(0);
         LocalDateTime dueA = startA.plusDays(2);
         JsonNode loanA = createLoan(borrowerToken, 1, 1, startA, dueA);
         long idA = loanA.path("id").asLong();
@@ -121,6 +121,7 @@ class ExtensionAndNotificationTests {
         mockMvc.perform(post("/api/phieu-muon/" + idA + "/duyet")
                         .header("Authorization", "Bearer " + staffToken))
                 .andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE PHIEU_MUON SET ngay_muon_du_kien = NOW() WHERE id = ?", idA);
         mockMvc.perform(post("/api/phieu-muon/" + idA + "/ban-giao")
                         .header("Authorization", "Bearer " + staffToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -263,7 +264,7 @@ class ExtensionAndNotificationTests {
         String borrowerToken = login("sv001", "Password@123");
         String staffToken = login("staff01", "Password@123");
 
-        LocalDateTime start = LocalDateTime.now().plusDays(1).withMinute(0).withSecond(0).withNano(0);
+        LocalDateTime start = LocalDateTime.now().plusDays(1).withHour(9).withMinute(0).withSecond(0).withNano(0);
         LocalDateTime due = start.plusDays(2);
         JsonNode loan = createLoan(borrowerToken, 2, 1, start, due);
         long id = loan.path("id").asLong();
@@ -271,6 +272,7 @@ class ExtensionAndNotificationTests {
 
         mockMvc.perform(post("/api/phieu-muon/" + id + "/duyet").header("Authorization", "Bearer " + staffToken))
                 .andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE PHIEU_MUON SET ngay_muon_du_kien = NOW() WHERE id = ?", id);
         mockMvc.perform(post("/api/phieu-muon/" + id + "/ban-giao")
                         .header("Authorization", "Bearer " + staffToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -308,20 +310,22 @@ class ExtensionAndNotificationTests {
         String staffToken = login("staff01", "Password@123");
 
         LocalDateTime now = LocalDateTime.now().withNano(0);
-        LocalDateTime start = now.plusHours(1);
-        LocalDateTime due = now.plusHours(12);
+        LocalDateTime start = now.plusDays(1).toLocalDate().atTime(9, 0);
+        LocalDateTime due = start.plusHours(2);
         JsonNode loan = createLoan(borrowerToken, 3, 1, start, due);
         long id = loan.path("id").asLong();
         long ctId = loan.path("chiTiets").get(0).path("id").asLong();
 
         mockMvc.perform(post("/api/phieu-muon/" + id + "/duyet").header("Authorization", "Bearer " + staffToken))
                 .andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE PHIEU_MUON SET ngay_muon_du_kien = NOW() WHERE id = ?", id);
         mockMvc.perform(post("/api/phieu-muon/" + id + "/ban-giao")
                         .header("Authorization", "Bearer " + staffToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(String.format("{\"items\":[{\"chiTietPmId\":%d,\"maQrOrSerial\":\"QR-TB-KIT-001\"}]}", ctId)))
                 .andExpect(status().isOk());
 
+        jdbcTemplate.update("UPDATE PHIEU_MUON SET han_tra = ? WHERE id = ?", now.plusHours(12), id);
         // Chèn 1 vi phạm chưa thanh toán để kiểm tra tổng quan công nợ
         jdbcTemplate.update(
                 "INSERT INTO PHIEU_VI_PHAM (ma_vi_pham, phieu_muon_id, nv_lap_id, loai_vi_pham, mo_ta, so_ngay_tre, tien_phat_tre, chi_phi_den_bu, da_thanh_toan) " +

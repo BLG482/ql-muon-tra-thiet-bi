@@ -133,7 +133,11 @@ INSERT INTO THIET_BI (id, ma_thiet_bi, mau_tb_id, phong_kho_id, so_serial, ma_qr
   (29, 'TB_FLK_001', 12, 3, 'SN-FLK-2026-0001', 'QR-TB-FLK-001', '2026-02-01',  5400000.00, 'SanSang',       'Đã thay pin 9V mới',                      FALSE, NULL),
   (30, 'TB_FLK_002', 12, 3, 'SN-FLK-2026-0002', 'QR-TB-FLK-002', '2026-02-01',  5400000.00, 'SanSang',       'Đủ bộ que đo TL75',                       FALSE, NULL);
 
--- 10. Phiếu mượn (15 phiếu trải đều 6 tháng gần nhất, đủ mọi trạng thái)
+-- 10. 15 phiếu cơ sở, thêm 3 phiếu PM-DEMO ở cuối tập lệnh.
+-- Phiếu 0010 còn trong hạn nhận 48 giờ của giảng viên ngay khi khởi tạo.
+-- Phiếu 0011 đặt micro sau cả thời gian xin gia hạn của PM-DEMO-02.
+SET @demo_date = CURDATE();
+SET @pickup = TIMESTAMP(@demo_date - INTERVAL 1 DAY, '16:00:00');
 --     Trigger trg_pm_log_insert sẽ tự động ghi 1 dòng lịch sử khởi tạo cho mỗi phiếu.
 INSERT INTO PHIEU_MUON (id, ma_phieu, nguoi_muon_id, nv_duyet_id, ngay_duyet, nv_giao_id, ngay_tao, ngay_muon_du_kien, han_tra, ngay_giao_thuc_te, muc_dich_su_dung, trang_thai_phieu, ly_do_tu_choi_huy) VALUES
   (1,  'PM-2026-0001', 3, 2, DATE_SUB(NOW(), INTERVAL 149 DAY), 2, DATE_SUB(NOW(), INTERVAL 150 DAY), DATE_SUB(NOW(), INTERVAL 148 DAY), DATE_SUB(NOW(), INTERVAL 145 DAY), DATE_SUB(NOW(), INTERVAL 148 DAY), 'Báo cáo bài tập lớn môn Phân tích thiết kế HTTT',    'DaHoanThanh', NULL),
@@ -145,8 +149,8 @@ INSERT INTO PHIEU_MUON (id, ma_phieu, nguoi_muon_id, nv_duyet_id, ngay_duyet, nv
   (7,  'PM-2026-0007', 5, 2, DATE_SUB(NOW(), INTERVAL 8 DAY),   2, DATE_SUB(NOW(), INTERVAL 9 DAY),   DATE_SUB(NOW(), INTERVAL 8 DAY),   DATE_SUB(NOW(), INTERVAL 3 DAY),   DATE_SUB(NOW(), INTERVAL 8 DAY),   'Bảo vệ đồ án chuyên ngành tại hội trường A',          'DangMuon',    NULL),
   (8,  'PM-2026-0008', 7, 2, DATE_SUB(NOW(), INTERVAL 5 DAY),   2, DATE_SUB(NOW(), INTERVAL 6 DAY),   DATE_SUB(NOW(), INTERVAL 5 DAY),   DATE_ADD(NOW(), INTERVAL 10 HOUR), DATE_SUB(NOW(), INTERVAL 5 DAY),   'Giảng dạy thực hành môn Lập trình nâng cao',          'DangMuon',    NULL),
   (9,  'PM-2026-0009', 9, 4, DATE_SUB(NOW(), INTERVAL 2 DAY),   4, DATE_SUB(NOW(), INTERVAL 3 DAY),   DATE_SUB(NOW(), INTERVAL 2 DAY),   DATE_ADD(NOW(), INTERVAL 4 DAY),   DATE_SUB(NOW(), INTERVAL 2 DAY),   'Ghi hình truyền thông ngày hội tuyển sinh PTIT',      'DangMuon',    NULL),
-  (10, 'PM-2026-0010', 8, 4, DATE_SUB(NOW(), INTERVAL 12 HOUR), NULL, DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_ADD(NOW(), INTERVAL 2 DAY),  DATE_ADD(NOW(), INTERVAL 5 DAY),   NULL,                              'Bài thực hành định tuyến & đo sóng tín hiệu',         'DaDuyet',     NULL),
-  (11, 'PM-2026-0011', 6, 4, DATE_SUB(NOW(), INTERVAL 4 HOUR),  NULL, DATE_SUB(NOW(), INTERVAL 8 HOUR),DATE_ADD(NOW(), INTERVAL 1 DAY),  DATE_ADD(NOW(), INTERVAL 3 DAY),   NULL,                              'Thu âm podcast câu lạc bộ truyền thông sinh viên',    'DaDuyet',     NULL),
+  (10, 'PM-2026-0010', 8, 4, @pickup - INTERVAL 2 HOUR, NULL, @pickup - INTERVAL 3 HOUR, @pickup, @pickup + INTERVAL 5 DAY, NULL, 'Bài thực hành định tuyến & đo sóng tín hiệu', 'DaDuyet', NULL),
+  (11, 'PM-2026-0011', 6, 4, DATE_SUB(NOW(), INTERVAL 4 HOUR), NULL, DATE_SUB(NOW(), INTERVAL 8 HOUR), TIMESTAMP(@demo_date + INTERVAL 6 DAY, '09:00:00'), TIMESTAMP(@demo_date + INTERVAL 8 DAY, '09:00:00'), NULL, 'Thu âm podcast câu lạc bộ truyền thông sinh viên', 'DaDuyet', NULL),
   (12, 'PM-2026-0012', 7, NULL, NULL, NULL, DATE_SUB(NOW(), INTERVAL 5 HOUR), DATE_ADD(NOW(), INTERVAL 3 DAY), DATE_ADD(NOW(), INTERVAL 6 DAY), NULL, 'Hướng dẫn đề tài nghiên cứu khoa học IoT',            'ChoDuyet',    NULL),
   (13, 'PM-2026-0013', 9, NULL, NULL, NULL, DATE_SUB(NOW(), INTERVAL 2 HOUR), DATE_ADD(NOW(), INTERVAL 2 DAY), DATE_ADD(NOW(), INTERVAL 4 DAY), NULL, 'Kiểm tra hệ thống âm thanh hội nghị tổng kết',        'ChoDuyet',    NULL),
   (14, 'PM-2026-0014', 3, NULL, NULL, NULL, DATE_SUB(NOW(), INTERVAL 12 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 8 DAY), NULL, 'Chuẩn bị thuyết trình nhóm môn CSDL',                'DaHuy',       'Nhóm đổi lịch họp sang tuần sau'),
@@ -179,6 +183,10 @@ INSERT INTO CHI_TIET_PHIEU_MUON (id, phieu_muon_id, mau_tb_id, thiet_bi_id, tinh
   (23, 15, 5,  NULL, NULL, NULL, NULL, NULL, 'Phiếu bị từ chối');
 
 -- 12. Lịch sử chuyển trạng thái bổ sung (để timeline audit phong phú hơn ngoài dòng init từ trigger)
+UPDATE LICH_SU_TRANG_THAI_PHIEU h JOIN PHIEU_MUON p ON p.id = h.phieu_muon_id
+SET h.trang_thai_moi = 'ChoDuyet', h.thoi_gian_thay_doi = p.ngay_tao
+WHERE p.id IN (10, 11) AND h.trang_thai_cu IS NULL;
+
 INSERT INTO LICH_SU_TRANG_THAI_PHIEU (phieu_muon_id, trang_thai_cu, trang_thai_moi, nguoi_thuc_hien_id, ly_do, thoi_gian_thay_doi) VALUES
   (1,  'ChoDuyet', 'DaDuyet',     2, 'Đủ số lượng khả dụng trong kho',      DATE_SUB(NOW(), INTERVAL 149 DAY)),
   (1,  'DaDuyet',  'DangMuon',    2, 'Bàn giao QR tại quầy KHO_A1',         DATE_SUB(NOW(), INTERVAL 148 DAY)),
@@ -192,7 +200,7 @@ INSERT INTO LICH_SU_TRANG_THAI_PHIEU (phieu_muon_id, trang_thai_cu, trang_thai_m
   (8,  'DaDuyet',  'DangMuon',    2, 'Bàn giao QR-TB-LT-004',               DATE_SUB(NOW(), INTERVAL 5 DAY)),
   (9,  'ChoDuyet', 'DaDuyet',     4, 'Phê duyệt ghi hình truyền thông',     DATE_SUB(NOW(), INTERVAL 2 DAY)),
   (9,  'DaDuyet',  'DangMuon',    4, 'Xuất kho QR-TB-RPI-003 & QR-TB-CAM-001',DATE_SUB(NOW(), INTERVAL 2 DAY)),
-  (10, 'ChoDuyet', 'DaDuyet',     4, 'Đã kiểm tra lịch phòng lab C1',       DATE_SUB(NOW(), INTERVAL 12 HOUR)),
+  (10, 'ChoDuyet', 'DaDuyet',     4, 'Đã kiểm tra lịch phòng lab C1',       @pickup - INTERVAL 2 HOUR),
   (11, 'ChoDuyet', 'DaDuyet',     4, 'Sẵn sàng nhận tại STUDIO_D3',         DATE_SUB(NOW(), INTERVAL 4 HOUR)),
   (14, 'ChoDuyet', 'DaHuy',       3, 'Nhóm đổi lịch họp sang tuần sau',     DATE_SUB(NOW(), INTERVAL 11 DAY)),
   (15, 'ChoDuyet', 'TuChoi',      2, 'Mục đích cá nhân không thuộc hoạt động học tập', DATE_SUB(NOW(), INTERVAL 10 DAY));
@@ -233,7 +241,7 @@ INSERT INTO CHI_TIET_KIEM_KE (phien_kiem_ke_id, thiet_bi_id, trang_thai_so_sach,
   (2, 26, 'SanSang',       'Khop',         DATE_SUB(NOW(), INTERVAL 70 MINUTE), 'Đủ 4 que đo'),
   (2, 27, 'SanSang',       'Thieu',        NULL,                                NULL),
   (2, 28, 'HongChoBaoTri', 'Thieu',        NULL,                                NULL),
-  (2, 29, 'SanSang',       'Khop',         DATE_SUB(NOW(), INTERVAL 60 MINUTE), 'Đủ bao da mềm'),
+  (2, 29, 'DangMuon',      'Khop',         DATE_SUB(NOW(), INTERVAL 60 MINUTE), 'Đang cho mượn theo PM-DEMO-01'),
   (2, 30, 'SanSang',       'Thieu',        NULL,                                NULL);
 
 -- 17. Phiếu bảo trì (3 phiếu: 1 HoanThanh, 1 DangSua, 1 KhongSuaDuoc)
@@ -250,5 +258,72 @@ INSERT INTO THONG_BAO (id, nguoi_nhan_id, nguoi_gui_id, phieu_muon_id, loai_thon
   (4, 5, 2,    7,    'DonDocQuaHan', 'CaHai', 'Đôn đốc trả thiết bị quá hạn PM-0007',  'Phiếu PM-2026-0007 đã quá hạn 3 ngày. Vui lòng hoàn trả máy chiếu tại KHO_A1 sớm.',     FALSE, DATE_SUB(NOW(), INTERVAL 18 HOUR)),
   (5, 7, 2,    8,    'NhacHan24h',   'CaHai', 'Sắp đến hạn trả thiết bị PM-2026-0008', 'Laptop Lenovo ThinkPad T14 đến hạn trả trong vòng 24 giờ tới.',                         FALSE, DATE_SUB(NOW(), INTERVAL 4 HOUR)),
   (6, 9, 4,    9,    'ViPham',       'CaHai', 'Thông báo biên bản vi phạm VP-0004',    'Ghi nhận trầy xước ống kính máy ảnh Sony A6400. Chi phí khắc phục: 500.000 ₫.',         FALSE, DATE_SUB(NOW(), INTERVAL 1 DAY)),
-  (7, 8, 4,    10,   'KetQuaDuyet',  'InApp', 'Phiếu PM-2026-0010 đã được phê duyệt',  'Vui lòng mang thẻ giảng viên tới Kho C1 để quét QR nhận switch và máy hiện sóng.',      FALSE, DATE_SUB(NOW(), INTERVAL 12 HOUR)),
-  (8, 6, 4,    11,   'KetQuaDuyet',  'InApp', 'Phiếu PM-2026-0011 đã được phê duyệt',  'Bộ micro không dây Rode Wireless GO II đã sẵn sàng bàn giao tại STUDIO_D3.',            FALSE, DATE_SUB(NOW(), INTERVAL 4 HOUR));
+  (7, 8, 4,    10,   'KetQuaDuyet',  'InApp', 'Phiếu PM-2026-0010 đã được phê duyệt',  'Vui lòng mang thẻ giảng viên tới Kho C1 để quét QR nhận switch và máy hiện sóng.',      FALSE, @pickup - INTERVAL 2 HOUR),
+  (8, 6, 4,    11,   'KetQuaDuyet',  'InApp', 'Phiếu PM-2026-0011 đã được phê duyệt',  'Vui lòng nhận micro Rode Wireless GO II tại STUDIO_D3 theo giờ hẹn.',            FALSE, DATE_SUB(NOW(), INTERVAL 4 HOUR));
+
+-- 19. Ba tình huống demo theo ngày khởi tạo. Giữ sv001 trống hạn mức để mượn mới.
+-- sv003 có thể xin gia hạn hoặc trả từng máy, gv002 chờ duyệt gia hạn,
+-- sv002 đã trả hết thiết bị của PM-DEMO-03 và còn một khoản phạt trên phiếu này.
+START TRANSACTION;
+INSERT INTO PHIEU_MUON (id, ma_phieu, nguoi_muon_id, ngay_tao, ngay_muon_du_kien, han_tra, muc_dich_su_dung) VALUES
+  (16, 'PM-DEMO-01', 6, TIMESTAMP(@demo_date - INTERVAL 2 DAY, '09:00:00'),
+   TIMESTAMP(@demo_date - INTERVAL 1 DAY, '14:00:00'), TIMESTAMP(@demo_date + INTERVAL 5 DAY, '14:00:00'),
+   'Thực hành đo điện áp và kiểm thử bộ điều khiển Raspberry Pi'),
+  (17, 'PM-DEMO-02', 8, TIMESTAMP(@demo_date - INTERVAL 2 DAY, '10:00:00'),
+   TIMESTAMP(@demo_date - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@demo_date + INTERVAL 3 DAY, '15:00:00'),
+   'Ghi âm bài giảng thực hành cho lớp Viễn thông'),
+  (18, 'PM-DEMO-03', 5, TIMESTAMP(@demo_date - INTERVAL 14 DAY, '13:00:00'),
+   TIMESTAMP(@demo_date - INTERVAL 13 DAY, '08:30:00'), TIMESTAMP(@demo_date - INTERVAL 11 DAY, '15:00:00'),
+   'Cấu hình VLAN cho buổi thực hành mạng máy tính');
+
+-- Chuyển trạng thái qua trigger để có đủ lịch sử và đồng bộ kho khi giao, trả.
+INSERT INTO CHI_TIET_PHIEU_MUON (phieu_muon_id, mau_tb_id) VALUES
+  (16, 6), (16, 12), (17, 9), (18, 10);
+UPDATE PHIEU_MUON
+SET nv_duyet_id = 2, ngay_duyet = ngay_tao + INTERVAL 30 MINUTE, trang_thai_phieu = 'DaDuyet'
+WHERE id IN (16, 17, 18);
+UPDATE PHIEU_MUON
+SET nv_giao_id = 2, ngay_giao_thuc_te = ngay_muon_du_kien + INTERVAL 5 MINUTE, trang_thai_phieu = 'DangMuon'
+WHERE id IN (16, 17, 18);
+
+UPDATE LICH_SU_TRANG_THAI_PHIEU h JOIN PHIEU_MUON p ON p.id = h.phieu_muon_id
+SET h.thoi_gian_thay_doi = CASE h.trang_thai_moi
+  WHEN 'ChoDuyet' THEN p.ngay_tao
+  WHEN 'DaDuyet' THEN p.ngay_duyet
+  WHEN 'DangMuon' THEN p.ngay_giao_thuc_te
+END
+WHERE p.id IN (16, 17, 18);
+
+UPDATE CHI_TIET_PHIEU_MUON
+SET thiet_bi_id = CASE mau_tb_id WHEN 6 THEN 18 WHEN 12 THEN 29 WHEN 9 THEN 21 WHEN 10 THEN 24 END,
+    tinh_trang_khi_giao = 'Hoạt động tốt, đầy đủ phụ kiện'
+WHERE phieu_muon_id IN (16, 17, 18);
+UPDATE CHI_TIET_PHIEU_MUON
+SET ngay_tra_thuc_te = TIMESTAMP(@demo_date - INTERVAL 10 DAY, '09:30:00'),
+    tinh_trang_khi_tra = 'Tot', nv_nhan_tra_id = 2, ghi_chu = 'Đã nhận đủ switch, dây nguồn và cáp console'
+WHERE phieu_muon_id = 18;
+
+INSERT INTO YEU_CAU_GIA_HAN (phieu_muon_id, han_tra_cu, han_tra_de_xuat, ly_do_gia_han, ngay_yeu_cau)
+SELECT id, han_tra, han_tra + INTERVAL 2 DAY, 'Xin thêm hai ngày để ghi âm bài giảng bổ sung cho lớp học bù.',
+       TIMESTAMP(@demo_date - INTERVAL 1 DAY, '15:30:00')
+FROM PHIEU_MUON WHERE id = 17;
+
+INSERT INTO PHIEU_VI_PHAM (ma_vi_pham, phieu_muon_id, chi_tiet_pm_id, nv_lap_id, loai_vi_pham,
+                          mo_ta, so_ngay_tre, tien_phat_tre, ngay_lap)
+SELECT 'VP-DEMO-03', ct.phieu_muon_id, ct.id, 2, 'TreHan', 'Trả switch QR-TB-SW-002 trễ 1 ngày',
+       1, cs.don_gia_phat_tre, ct.ngay_tra_thuc_te
+FROM CHI_TIET_PHIEU_MUON ct
+JOIN CHINH_SACH_MUON cs ON cs.loai_nguoi_muon = 'SinhVien'
+WHERE ct.phieu_muon_id = 18;
+
+INSERT INTO THONG_BAO (nguoi_nhan_id, nguoi_gui_id, phieu_muon_id, loai_thong_bao, kenh_gui, tieu_de, noi_dung, thoi_gian_gui)
+SELECT nguoi_muon_id, nv_duyet_id, id, 'KetQuaDuyet', 'InApp', 'Phiếu mượn đã được phê duyệt',
+       CONCAT('Phiếu mượn ', ma_phieu, ' đã được duyệt giữ chỗ. Vui lòng đến kho đúng hẹn để nhận thiết bị.'), ngay_duyet
+FROM PHIEU_MUON WHERE id IN (16, 17, 18);
+INSERT INTO THONG_BAO (nguoi_nhan_id, nguoi_gui_id, phieu_muon_id, loai_thong_bao, kenh_gui, tieu_de, noi_dung, thoi_gian_gui)
+SELECT p.nguoi_muon_id, vp.nv_lap_id, p.id, 'ViPham', 'InApp', 'Phát sinh biên bản vi phạm trả trễ hạn',
+       CONCAT('Phiếu ', p.ma_phieu, ' phát sinh khoản phạt trễ hạn ', FORMAT(vp.tong_tien_phat, 0, 'vi_VN'),
+              'đ. Vui lòng hoàn tất thanh toán để chốt phiếu.'), vp.ngay_lap
+FROM PHIEU_VI_PHAM vp JOIN PHIEU_MUON p ON p.id = vp.phieu_muon_id
+WHERE vp.ma_vi_pham = 'VP-DEMO-03';
+COMMIT;

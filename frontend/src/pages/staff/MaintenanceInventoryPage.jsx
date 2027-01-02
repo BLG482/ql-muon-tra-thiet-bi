@@ -24,7 +24,7 @@ import StatusBadge from '../../components/common/StatusBadge';
 import ModalShell from '../../components/common/ModalShell';
 
 const TABS = [
-  { key: 'UNITS', label: 'Cá thể & Tem QR', icon: QrCode },
+  { key: 'UNITS', label: 'Thiết bị & tem QR', icon: QrCode },
   { key: 'INVENTORY', label: 'Kiểm kê kho', icon: ClipboardList },
   { key: 'MAINTENANCE', label: 'Bảo trì & Nghiệm thu', icon: Wrench },
 ];
@@ -154,7 +154,7 @@ export default function MaintenanceInventoryPage() {
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err.response?.data?.message || 'Không tải được danh sách cá thể thiết bị.',
+        text: err.response?.data?.message || 'Không tải được danh sách thiết bị.',
       });
     } finally {
       setUnitsLoading(false);
@@ -300,7 +300,7 @@ export default function MaintenanceInventoryPage() {
         });
         setFeedback({
           type: 'success',
-          text: `Đã thêm cá thể ${res.data.maThietBi} (mã QR: ${res.data.maQr}).`,
+          text: `Đã thêm thiết bị ${res.data.maThietBi} (mã QR: ${res.data.maQr}).`,
         });
       } else if (editingUnit) {
         const maQr = unitForm.maQr.trim();
@@ -323,13 +323,13 @@ export default function MaintenanceInventoryPage() {
         });
         setFeedback({
           type: 'success',
-          text: `Đã cập nhật cá thể thiết bị ${res.data.maThietBi}.`,
+          text: `Đã cập nhật thiết bị ${res.data.maThietBi}.`,
         });
       }
       setUnitModalMode(null);
       await loadUnits();
     } catch (err) {
-      setUnitError(err.response?.data?.message || 'Lưu cá thể thiết bị thất bại.');
+      setUnitError(err.response?.data?.message || 'Lưu thiết bị thất bại.');
     } finally {
       setSubmitting(false);
     }
@@ -383,14 +383,14 @@ export default function MaintenanceInventoryPage() {
       setDeleteTarget(null);
       setFeedback({
         type: 'success',
-        text: `Đã xóa mềm kỹ thuật cá thể ${res.data.maThietBi} (da_xoa = TRUE, giữ nguyên trạng thái nghiệp vụ ${STATUS_LABELS[res.data.trangThai] || res.data.trangThai}).`,
+        text: `Đã xóa thiết bị ${res.data.maThietBi}. Lịch sử giao dịch vẫn được lưu.`,
       });
       await loadUnits();
     } catch (err) {
       setDeleteTarget(null);
       setFeedback({
         type: 'error',
-        text: err.response?.data?.message || 'Không thể xóa mềm cá thể thiết bị.',
+        text: err.response?.data?.message || 'Không thể xóa thiết bị.',
       });
     } finally {
       setSubmitting(false);
@@ -456,9 +456,15 @@ export default function MaintenanceInventoryPage() {
       setSelectedInv(res.data);
       setScanCode('');
       setScanNote('');
+      setScanResultType('Khop');
+      const scanned = res.data.chiTiets.find((item) =>
+        [item.maQr, item.soSerial, item.maThietBi].some((value) => value?.toLowerCase() === code.toLowerCase())
+      );
       setFeedback({
         type: 'success',
-        text: `Đã ghi nhận quét mã "${code}" trong phiên ${res.data.maKiemKe}.`,
+        text: scanned?.ketQuaDoiChieu === 'SaiPhongKho'
+          ? `Đã ghi nhận sai phòng kho. Thiết bị "${code}" thuộc ${scanned.tenPhongKhoHienTai}.`
+          : `Đã ghi nhận quét mã "${code}" trong phiên ${res.data.maKiemKe}.`,
       });
       const listRes = await khoApi.listInventories();
       setInventories(listRes.data || []);
@@ -482,7 +488,7 @@ export default function MaintenanceInventoryPage() {
       setCloseInvConfirm(false);
       setFeedback({
         type: 'success',
-        text: `Đã chốt sổ phiên kiểm kê ${res.data.maKiemKe} (READ-ONLY). Các thiết bị hỏng phát hiện đã được chuyển sang "Hỏng chờ bảo trì".`,
+        text: `Đã chốt sổ phiên kiểm kê ${res.data.maKiemKe}. Các thiết bị hỏng phát hiện đã được chuyển sang "Hỏng chờ bảo trì".`,
       });
       await Promise.all([loadInventories(res.data.id), loadUnits()]);
     } catch (err) {
@@ -601,7 +607,7 @@ export default function MaintenanceInventoryPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-xl font-bold tracking-tight text-[#1D2126]">
-          Cá thể, kiểm kê và bảo trì
+          Thiết bị, kiểm kê và bảo trì
         </h1>
         <p className="mt-0.5 text-[13px] text-slate-500">
           Quản lý từng thiết bị vật lý, in tem mã QR, đối chiếu kiểm kê kho và nghiệm thu sửa chữa.
@@ -715,7 +721,7 @@ export default function MaintenanceInventoryPage() {
                     }}
                     className="rounded border-slate-300 accent-[#C8102E]"
                   />
-                  Hiện đã xóa mềm
+                  Hiện thiết bị đã xóa
                 </label>
                 <button
                   type="submit"
@@ -740,7 +746,7 @@ export default function MaintenanceInventoryPage() {
                   className="inline-flex items-center gap-1.5 rounded bg-[#2E333A] px-3.5 py-1.5 font-semibold text-white hover:bg-[#1E2228]"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Thêm cá thể
+                  Thêm thiết bị
                 </button>
               </div>
             </div>
@@ -748,11 +754,11 @@ export default function MaintenanceInventoryPage() {
             {unitsLoading ? (
               <div className="flex h-36 items-center justify-center text-sm text-slate-500">
                 <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#C8102E]" />
-                Đang tải danh sách cá thể thiết bị...
+                Đang tải danh sách thiết bị...
               </div>
             ) : units.length === 0 ? (
               <div className="rounded border border-dashed border-slate-300 p-8 text-center text-sm text-slate-400">
-                Không có cá thể thiết bị nào phù hợp.
+                Không có thiết bị nào phù hợp.
               </div>
             ) : (
               <div className="overflow-x-auto rounded border border-[#D8DCE3]">
@@ -783,18 +789,18 @@ export default function MaintenanceInventoryPage() {
                       >
                         <td className="whitespace-nowrap px-2.5 py-2 align-top">
                           <div className="font-mono font-bold text-[#1D2126]">{u.maThietBi}</div>
-                          <div className="font-mono text-[11px] text-[#5C6370]">{u.maQr}</div>
+                          <div className="font-mono text-[12px] text-[#5C6370]">{u.maQr}</div>
                         </td>
                         <td className="px-2.5 py-2 align-top">
                           <div className="font-semibold text-[#1D2126]">{u.tenMauTb}</div>
-                          <div className="font-mono text-[11px] text-[#5C6370]">
+                          <div className="font-mono text-[12px] text-[#5C6370]">
                             Serial: {u.soSerial}
                           </div>
-                          <div className="tabular-nums mt-0.5 text-[11px] text-[#5C6370] xl:hidden">
+                          <div className="tabular-nums mt-0.5 text-[12px] text-[#5C6370] xl:hidden">
                             {u.tenPhongKho} · {formatCurrencyVND(u.giaTri)}
                           </div>
                           {u.ghiChu && (
-                            <div className="mt-0.5 text-[11px] text-neutral-400">{u.ghiChu}</div>
+                            <div className="mt-0.5 text-[12px] text-neutral-400">{u.ghiChu}</div>
                           )}
                         </td>
                         <td className="hidden px-2.5 py-2 align-top text-[#1D2126] xl:table-cell">
@@ -808,7 +814,7 @@ export default function MaintenanceInventoryPage() {
                             <StatusBadge status={u.trangThai} />
                             {u.daXoa && (
                               <span className="whitespace-nowrap rounded-sm bg-[#262A30] px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                                Đã xóa mềm
+                                Đã xóa
                               </span>
                             )}
                           </div>
@@ -819,18 +825,18 @@ export default function MaintenanceInventoryPage() {
                               type="button"
                               onClick={() => handleOpenQr(u)}
                               title="Xem & in tem QR"
-                              className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 py-1 text-[11px] font-medium text-[#1D2126] hover:bg-neutral-50"
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 py-1 text-[12px] font-medium text-[#1D2126] hover:bg-neutral-50"
                             >
                               <QrCode className="h-3.5 w-3.5 text-[#C8102E]" />
-                              QR
+                              Tem QR
                             </button>
                             {!u.daXoa && (
                               <>
                                 <button
                                   type="button"
                                   onClick={() => openEditUnitModal(u)}
-                                  title="Sửa thông tin cá thể"
-                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 py-1 text-[11px] font-medium text-[#1D2126] hover:bg-neutral-50"
+                                  title="Sửa thông tin thiết bị"
+                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-[#D8DCE3] bg-white px-2 py-1 text-[12px] font-medium text-[#1D2126] hover:bg-neutral-50"
                                 >
                                   <Edit3 className="h-3.5 w-3.5" />
                                   Sửa
@@ -841,8 +847,8 @@ export default function MaintenanceInventoryPage() {
                                     u.trangThai === 'DangMuon' || u.trangThai === 'DangBaoTri'
                                   }
                                   onClick={() => setDeleteTarget(u)}
-                                  title="Xóa mềm cá thể"
-                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-[#C8102E] hover:bg-rose-100 disabled:opacity-40"
+                                  title="Xóa thiết bị"
+                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[12px] font-semibold text-[#C8102E] hover:bg-rose-100 disabled:opacity-40"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                   Xóa
@@ -1022,8 +1028,7 @@ export default function MaintenanceInventoryPage() {
                         <Lock className="h-4 w-4 shrink-0 text-slate-500" />
                         <span>
                           Phiên kiểm kê đã chốt sổ lúc{' '}
-                          <strong>{formatDateTimeVN(selectedInv.ngayChot)}</strong> ở chế độ{' '}
-                          <strong>READ-ONLY</strong>. Dữ liệu đối chiếu đã khóa bất biến.
+                          <strong>{formatDateTimeVN(selectedInv.ngayChot)}</strong>. Bạn chỉ có thể xem kết quả.
                         </span>
                       </div>
                     ) : (
@@ -1260,8 +1265,8 @@ export default function MaintenanceInventoryPage() {
         <ModalShell
           title={
             unitModalMode === 'create'
-              ? 'Thêm cá thể thiết bị mới'
-              : `Cập nhật cá thể ${editingUnit?.maThietBi}`
+              ? 'Thêm thiết bị mới'
+              : `Cập nhật thiết bị ${editingUnit?.maThietBi}`
           }
           onClose={() => setUnitModalMode(null)}
           wide
@@ -1460,17 +1465,15 @@ export default function MaintenanceInventoryPage() {
 
       {/* Modal: Soft Delete Unit */}
       {deleteTarget && (
-        <ModalShell title="Xác nhận xóa mềm kỹ thuật" onClose={() => setDeleteTarget(null)}>
+        <ModalShell title="Xác nhận xóa thiết bị" onClose={() => setDeleteTarget(null)}>
           <div className="space-y-2 p-5 text-xs text-slate-600">
             <p>
-              Xóa mềm cá thể{' '}
+              Xóa thiết bị{' '}
               <strong className="font-mono text-[#2E333A]">{deleteTarget.maThietBi}</strong> (
               {deleteTarget.maQr})?
             </p>
             <p className="rounded border border-amber-200 bg-amber-50 p-3 text-amber-900">
-              Hệ thống sẽ ẩn cá thể khỏi danh sách tra cứu và cho mượn, vẫn lưu nguyên lịch sử giao
-              dịch và tách biệt với trạng thái nghiệp vụ <strong>Đã thanh lý</strong> hoặc{' '}
-              <strong>Đã mất</strong>.
+              Thiết bị sẽ được ẩn khỏi danh sách tra cứu và cho mượn. Lịch sử giao dịch vẫn được lưu.
             </p>
           </div>
           <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">
@@ -1537,7 +1540,7 @@ export default function MaintenanceInventoryPage() {
             <div className="space-y-3 p-5 text-xs">
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">
-                  Cá thể thiết bị (Sẵn sàng / Hỏng chờ bảo trì) *
+                  Thiết bị (Sẵn sàng / Hỏng chờ bảo trì) *
                 </label>
                 <select
                   value={mtForm.thietBiId}

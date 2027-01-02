@@ -12,8 +12,7 @@ export default function AccountManagementPage() {
           Quản lý tài khoản
         </h1>
         <p className="mt-0.5 text-[13px] text-[#6B7280]">
-          Quản trị người dùng, phân quyền RBAC, khóa/mở khóa, đặt lại mật khẩu, xóa mềm và import
-          hàng loạt Excel.
+          Quản lý tài khoản, phân quyền, đặt lại mật khẩu và nhập danh sách người mượn từ Excel.
         </p>
       </div>
 

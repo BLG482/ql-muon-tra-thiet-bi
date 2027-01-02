@@ -211,7 +211,9 @@ public class DashboardReportService {
                 row.createCell(2).setCellValue(pm.getNgayTao() != null ? pm.getNgayTao().format(DT_FMT) : "");
                 row.createCell(3).setCellValue(pm.getNgayMuonDuKien() != null ? pm.getNgayMuonDuKien().format(DT_FMT) : "");
                 row.createCell(4).setCellValue(pm.getHanTra() != null ? pm.getHanTra().format(DT_FMT) : "");
-                row.createCell(5).setCellValue(loanStatusLabel(pm.getTrangThaiPhieu()));
+                boolean awaitingPayment = pm.getTrangThaiPhieu() == TrangThaiPhieuMuon.DangMuon
+                        && !snap.outstandingLoanIds().contains(pm.getId());
+                row.createCell(5).setCellValue(awaitingPayment ? "Chờ thanh toán" : loanStatusLabel(pm.getTrangThaiPhieu()));
                 row.createCell(6).setCellValue(pm.getMucDichSuDung() != null ? pm.getMucDichSuDung() : "");
             }
             int[] s3Widths = {16, 30, 18, 18, 18, 16, 36};
@@ -428,6 +430,7 @@ public class DashboardReportService {
         }
 
         List<PhieuMuon> allLoans = phieuMuonRepository.findAllWithUsersOrderByNgayTaoDesc();
+        Set<Long> outstandingLoanIds = phieuMuonRepository.findOutstandingLoanIds();
         List<PhieuMuon> filteredLoans = allLoans.stream()
                 .filter(pm -> inRange(pm.getNgayTao(), startDt, endDt))
                 .toList();
@@ -459,7 +462,7 @@ public class DashboardReportService {
         long phieuQuaHan = 0;
         for (PhieuMuon pm : filteredLoans) {
             if (pm.getTrangThaiPhieu() == TrangThaiPhieuMuon.ChoDuyet) phieuChoDuyet++;
-            else if (pm.getTrangThaiPhieu() == TrangThaiPhieuMuon.DangMuon) {
+            else if (outstandingLoanIds.contains(pm.getId())) {
                 phieuDangMuon++;
                 if (pm.getHanTra() != null && pm.getHanTra().isBefore(now)) phieuQuaHan++;
             }
@@ -478,7 +481,7 @@ public class DashboardReportService {
             if (arr == null) continue;
             arr[0]++;
             if (pm.getTrangThaiPhieu() == TrangThaiPhieuMuon.DaHoanThanh) arr[1]++;
-            boolean isOverdue = pm.getTrangThaiPhieu() == TrangThaiPhieuMuon.DangMuon
+            boolean isOverdue = outstandingLoanIds.contains(pm.getId())
                     && pm.getHanTra() != null && pm.getHanTra().isBefore(now);
             if (isOverdue || violatedLoanIds.contains(pm.getId())) arr[2]++;
         }
@@ -527,7 +530,7 @@ public class DashboardReportService {
         // Recent alerts (overdue loans + unpaid violations)
         List<RecentAlertItem> alerts = new ArrayList<>();
         for (PhieuMuon pm : filteredLoans) {
-            if (pm.getTrangThaiPhieu() == TrangThaiPhieuMuon.DangMuon
+            if (outstandingLoanIds.contains(pm.getId())
                     && pm.getHanTra() != null && pm.getHanTra().isBefore(now)) {
                 alerts.add(new RecentAlertItem(
                         "QuaHan",
@@ -569,7 +572,7 @@ public class DashboardReportService {
                 tongGiaTriKho, activeUsers,
                 monthlyStats, tinhTrangList, tonKhoList, topModels, alerts
         );
-        return new ReportSnapshot(kpi, filteredLoans, filteredViolations);
+        return new ReportSnapshot(kpi, filteredLoans, filteredViolations, outstandingLoanIds);
     }
 
     private void validateDateRange(LocalDate tuNgay, LocalDate denNgay) {
@@ -692,7 +695,8 @@ public class DashboardReportService {
     private record ReportSnapshot(
             DashboardKpiResponse kpi,
             List<PhieuMuon> filteredLoans,
-            List<PhieuViPham> filteredViolations
+            List<PhieuViPham> filteredViolations,
+            Set<Long> outstandingLoanIds
     ) {
     }
 }

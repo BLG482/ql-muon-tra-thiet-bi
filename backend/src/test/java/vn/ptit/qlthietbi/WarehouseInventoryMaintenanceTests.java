@@ -227,6 +227,16 @@ class WarehouseInventoryMaintenanceTests {
                 .andExpect(jsonPath("$.data.soLuongThucTe").value(3))
                 .andExpect(jsonPath("$.data.chenhLech").value(-(bookCount - 2)));
 
+        // Quét lại thiết bị khác kho không được biến thành Khớp hoặc tăng số máy đã quét.
+        mockMvc.perform(post("/api/kho/kiem-ke/" + kkId + "/quet")
+                        .header("Authorization", "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"maQrOrSerial\":\"QR-TB-KIT-001\",\"ketQuaDoiChieu\":\"Khop\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.soLuongThucTe").value(3))
+                .andExpect(jsonPath("$.data.chiTiets[?(@.maQr == 'QR-TB-KIT-001')].ketQuaDoiChieu")
+                        .value(org.hamcrest.Matchers.contains("SaiPhongKho")));
+
         // Admin chốt phiên -> DaChot + MC-002 chuyển HongChoBaoTri
         mockMvc.perform(post("/api/kho/kiem-ke/" + kkId + "/chot")
                         .header("Authorization", "Bearer " + adminToken))

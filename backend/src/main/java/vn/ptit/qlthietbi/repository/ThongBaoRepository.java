@@ -21,8 +21,6 @@ public interface ThongBaoRepository extends JpaRepository<ThongBao, Long> {
 
     long countByNguoiNhanIdAndDaDocFalse(Long nguoiNhanId);
 
-    boolean existsByNguoiNhanIdAndPhieuMuonIdAndLoaiThongBao(Long nguoiNhanId, Long phieuMuonId, LoaiThongBao loaiThongBao);
-
     Optional<ThongBao> findByIdAndNguoiNhanId(Long id, Long nguoiNhanId);
 
     Optional<ThongBao> findTopByPhieuMuonIdAndLoaiThongBaoOrderByThoiGianGuiDescIdDesc(

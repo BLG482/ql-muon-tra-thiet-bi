@@ -104,7 +104,7 @@ class LoanBorrowTests {
     void createLoanOverbookingCancelAndTriggers() throws Exception {
         String token = login("sv001", "Password@123");
 
-        LocalDateTime start = LocalDateTime.now().plusDays(1).withMinute(0).withSecond(0).withNano(0);
+        LocalDateTime start = LocalDateTime.now().plusDays(1).withHour(9).withMinute(0).withSecond(0).withNano(0);
         LocalDateTime end = start.plusDays(2);
         LocalDateTime laterStart = start.plusDays(4);
         LocalDateTime laterEnd = laterStart.plusDays(2);

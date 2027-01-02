@@ -602,7 +602,7 @@ export default function SystemAdminPage() {
                   <thead className="border-b border-slate-100 bg-white text-slate-500">
                     <tr>
                       <th className="px-4 py-2 font-semibold">Phòng kho / Vị trí</th>
-                      <th className="px-4 py-2 text-center font-semibold">Cá thể</th>
+                      <th className="px-4 py-2 text-center font-semibold">Thiết bị</th>
                       <th className="px-4 py-2 text-right font-semibold">Thao tác</th>
                     </tr>
                   </thead>
@@ -662,7 +662,7 @@ export default function SystemAdminPage() {
             <div className="flex flex-col gap-3 text-xs sm:flex-row sm:items-center sm:justify-between">
               <p className="max-w-xl text-slate-500">
                 Hình ảnh và thông số khai báo ở <strong>Mẫu thiết bị</strong> được tự động dùng
-                chung cho toàn bộ cá thể vật lý thuộc mẫu đó trên trang Tra cứu &amp; Mượn.
+                chung cho tất cả thiết bị thuộc mẫu đó trên trang Tra cứu &amp; Mượn.
               </p>
               <button
                 type="button"
@@ -684,7 +684,7 @@ export default function SystemAdminPage() {
                     </th>
                     <th className="whitespace-nowrap px-3.5 py-2 font-semibold">Nguyên giá</th>
                     <th className="whitespace-nowrap px-3.5 py-2 text-center font-semibold">
-                      Số cá thể
+                      Số thiết bị
                     </th>
                     <th className="whitespace-nowrap px-3.5 py-2 text-center font-semibold">
                       Thao tác
@@ -1254,7 +1254,7 @@ export default function SystemAdminPage() {
               </div>
               <div>
                 <label className="mb-1 block font-semibold text-slate-700">
-                  Giờ tự động hủy *
+                  Số giờ giữ chỗ từ lúc hẹn nhận *
                 </label>
                 <input
                   type="number"

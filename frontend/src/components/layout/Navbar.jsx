@@ -120,7 +120,7 @@ export default function Navbar({ onToggleSidebar, onOpenMobileMenu }) {
         {user && (
           <>
             <span
-              title="Đọc trực tiếp từ tham số hệ thống GIO_MO_CUA_KHO"
+              title="Giờ mở cửa kho"
               className="hidden items-center gap-1.5 rounded border border-[#D8DCE3] bg-white px-2.5 py-1 text-xs text-[#374151] lg:inline-flex"
             >
               <Clock className="h-3.5 w-3.5 text-[#C8102E]" />
